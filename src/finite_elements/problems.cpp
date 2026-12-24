@@ -84,25 +84,22 @@ struct SimplexPoint {
 // Conical products of Gauss-Jacobi rules: exact up to degree 2 n - 1.
 auto simplex_rule(std::size_t dimension, std::size_t n) -> Result<std::vector<SimplexPoint>> {
     std::vector<SimplexPoint> out{{.at = {1, 0, 0, 0}, .weight = 1}};
-    for (std::size_t k = 1; k <= dimension; ++k) {
-        const auto rule = gauss_jacobi(n, static_cast<double>(dimension - k), 0);
-        if (!rule) {
-            return make_error<std::vector<SimplexPoint>>(rule.error());
-        }
-        const double total = std::ranges::fold_left(rule->weights, 0.0, std::plus{});
-        std::vector<SimplexPoint> next;
-        for (const SimplexPoint& p : out) {
-            for (const auto& [x, w] : std::views::zip(rule->nodes, rule->weights)) {
-                SimplexPoint q = p;
-                q.at.at(k) = p.at.front() * (1 + x) / 2;  // a part of what is left
-                q.at.front() = p.at.front() * (1 - x) / 2;
-                q.weight *= w / total;
-                next.push_back(q);
+    return try_for_each(std::views::iota(1UZ, std::max<std::size_t>(1, dimension + 1)), [&](std::size_t k) -> Result<void> {
+        return gauss_jacobi(n, static_cast<double>(dimension - k), 0).transform([&](auto rule) {
+            const double total = std::ranges::fold_left(rule.weights, 0.0, std::plus{});
+            std::vector<SimplexPoint> next;
+            for (const SimplexPoint& p : out) {
+                for (const auto& [x, w] : std::views::zip(rule.nodes, rule.weights)) {
+                    SimplexPoint q = p;
+                    q.at.at(k) = p.at.front() * (1 + x) / 2;  // a part of what is left
+                    q.at.front() = p.at.front() * (1 - x) / 2;
+                    q.weight *= w / total;
+                    next.push_back(q);
+                }
             }
-        }
-        out = std::move(next);
-    }
-    return out;
+            out = std::move(next);
+        });
+    }).and_then([&]() -> Result<std::vector<SimplexPoint>> { return std::move(out); });
 }
 auto place(const SimplexMesh& mesh, const Cell& cell, const Barycentric& at) -> FePoint {
     FePoint x{};

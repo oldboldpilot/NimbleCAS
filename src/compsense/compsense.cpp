@@ -42,18 +42,9 @@ namespace {
 [[nodiscard]] auto column_dot(const std::vector<std::vector<Rational>>& A, std::size_t i,
                               std::size_t j) -> Result<Rational> {
     Rational acc;  // 0/1
-    for (const auto& row : A) {
-        auto term = row[i].multiply(row[j]);
-        if (!term) {
-            return make_error<Rational>(term.error());
-        }
-        auto sum = acc.add(*term);
-        if (!sum) {
-            return make_error<Rational>(sum.error());
-        }
-        acc = *sum;
-    }
-    return acc;
+    return try_for_each(A, [&](const auto& row) -> Result<void> {
+        return row[i].multiply(row[j]).and_then([&](const auto& term) { return acc.add(term); }).transform(assign_to(acc));
+    }).and_then([&]() -> Result<Rational> { return std::move(acc); });
 }
 
 // --- numeric (double) helpers ----------------------------------------------------
@@ -180,131 +171,104 @@ auto basis_pursuit(const std::vector<std::vector<Rational>>& A, const std::vecto
 
     std::vector<std::vector<Rational>> dual_A;
     dual_A.reserve(2 * n);
-    for (std::size_t j = 0; j < n; ++j) {
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
         std::vector<Rational> pos(vars);
         std::vector<Rational> neg(vars);
-        for (std::size_t i = 0; i < m; ++i) {
+        return try_for_each(std::views::iota(0UZ, m), [&](std::size_t i) -> Result<void> {
             const Rational& aij = A[i][j];
-            auto minus = aij.negate();  // fails only on INT64_MIN
-            if (!minus) {
-                return make_error<std::vector<Rational>>(minus.error());
+            // fails only on INT64_MIN
+            return aij.negate().transform([&](const auto& minus) {
+                pos[i] = aij;         // coefficient of p_i
+                pos[m + i] = minus;  // coefficient of q_i  =>  a_j.(p - q)
+                neg[i] = minus;      // -a_j.(p - q)
+                neg[m + i] = aij;
+            });
+        }).transform([&] {
+            dual_A.push_back(std::move(pos));
+            dual_A.push_back(std::move(neg));
+        });
+    }).and_then([&]() -> Result<std::vector<Rational>> {
+        const std::vector<Rational> dual_b(2 * n, one);  // all-ones RHS (>= 0)
+
+        // Dual objective coefficients: [b ; -b] so that the objective is b.(p - q) = b.y.
+        std::vector<Rational> dual_c(vars);
+        return try_for_each(std::views::iota(0UZ, m), [&](std::size_t i) -> Result<void> {
+            return b[i].negate().transform([&](const auto& minus) {
+                dual_c[i] = b[i];
+                dual_c[m + i] = minus;
+            });
+        }).and_then([&] { return maximize(dual_A, dual_b, dual_c); }).and_then([&](const auto& solved) -> Result<std::vector<Rational>> {
+            // An unbounded dual certifies an INFEASIBLE primal: b is not in range(A), so there
+            // is no x with A x = b and hence no basis-pursuit solution.
+            if (solved.status != LpStatus::optimal) {
+                return make_error<std::vector<Rational>>(MathError::domain_error);
             }
-            pos[i] = aij;         // coefficient of p_i
-            pos[m + i] = *minus;  // coefficient of q_i  =>  a_j.(p - q)
-            neg[i] = *minus;      // -a_j.(p - q)
-            neg[m + i] = aij;
-        }
-        dual_A.push_back(std::move(pos));
-        dual_A.push_back(std::move(neg));
-    }
-    const std::vector<Rational> dual_b(2 * n, one);  // all-ones RHS (>= 0)
 
-    // Dual objective coefficients: [b ; -b] so that the objective is b.(p - q) = b.y.
-    std::vector<Rational> dual_c(vars);
-    for (std::size_t i = 0; i < m; ++i) {
-        auto minus = b[i].negate();
-        if (!minus) {
-            return make_error<std::vector<Rational>>(minus.error());
-        }
-        dual_c[i] = b[i];
-        dual_c[m + i] = *minus;
-    }
+            // Recover y* = p* - q* from the dual optimum.
+            std::vector<Rational> y(m);
+            return try_for_each(std::views::iota(0UZ, m), [&](std::size_t i) -> Result<void> {
+                return solved.solution[i].subtract(solved.solution[m + i]).transform(assign_to(y[i]));
+            }).and_then([&] {
+                // --- Complementary slackness: the support is exactly {j : |a_j . y*| = 1} --------
+                return one.negate();
+            }).and_then([&](const auto& neg_one) -> Result<std::vector<Rational>> {
+                std::vector<std::size_t> support;
+                return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
+                    Rational s;  // a_j . y*
+                    return try_for_each(std::views::iota(0UZ, m), [&](std::size_t i) -> Result<void> {
+                        return A[i][j].multiply(y[i]).and_then([&](const auto& term) { return s.add(term); }).transform(assign_to(s));
+                    }).transform([&] {
+                        if (s == one || s == neg_one) {  // exact rational tightness test
+                            support.push_back(j);
+                        }
+                    });
+                }).and_then([&]() -> Result<std::vector<Rational>> {
 
-    auto solved = maximize(dual_A, dual_b, dual_c);
-    if (!solved) {
-        return make_error<std::vector<Rational>>(solved.error());
-    }
-    // An unbounded dual certifies an INFEASIBLE primal: b is not in range(A), so there
-    // is no x with A x = b and hence no basis-pursuit solution.
-    if (solved->status != LpStatus::optimal) {
-        return make_error<std::vector<Rational>>(MathError::domain_error);
-    }
+                    std::vector<Rational> x(n);  // 0/1 everywhere; nonbasic atoms stay exactly zero
+                    if (support.empty()) {
+                        // No tight constraint means the optimum is at y* = 0 with value 0, i.e. b = 0
+                        // and the exact minimiser is the zero vector.
+                        return std::move(x);
+                    }
 
-    // Recover y* = p* - q* from the dual optimum.
-    std::vector<Rational> y(m);
-    for (std::size_t i = 0; i < m; ++i) {
-        auto yi = solved->solution[i].subtract(solved->solution[m + i]);
-        if (!yi) {
-            return make_error<std::vector<Rational>>(yi.error());
-        }
-        y[i] = *yi;
-    }
-
-    // --- Complementary slackness: the support is exactly {j : |a_j . y*| = 1} --------
-    auto neg_one = one.negate();
-    if (!neg_one) {
-        return make_error<std::vector<Rational>>(neg_one.error());
-    }
-    std::vector<std::size_t> support;
-    for (std::size_t j = 0; j < n; ++j) {
-        Rational s;  // a_j . y*
-        for (std::size_t i = 0; i < m; ++i) {
-            auto term = A[i][j].multiply(y[i]);
-            if (!term) {
-                return make_error<std::vector<Rational>>(term.error());
-            }
-            auto sum = s.add(*term);
-            if (!sum) {
-                return make_error<std::vector<Rational>>(sum.error());
-            }
-            s = *sum;
-        }
-        if (s == one || s == *neg_one) {  // exact rational tightness test
-            support.push_back(j);
-        }
-    }
-
-    std::vector<Rational> x(n);  // 0/1 everywhere; nonbasic atoms stay exactly zero
-    if (support.empty()) {
-        // No tight constraint means the optimum is at y* = 0 with value 0, i.e. b = 0
-        // and the exact minimiser is the zero vector.
-        return x;
-    }
-
-    // --- Exact recovery on the support via normal equations through nimblecas.matrix -
-    // On the support S, x_S is the exact solution of A_S x_S = b (consistent by
-    // construction). Solve the square system (A_S^T A_S) x_S = A_S^T b exactly over Q.
-    const std::size_t k = support.size();
-    std::vector<std::vector<Rational>> as_rows(m, std::vector<Rational>(k));
-    for (std::size_t i = 0; i < m; ++i) {
-        for (std::size_t t = 0; t < k; ++t) {
-            as_rows[i][t] = A[i][support[t]];
-        }
-    }
-    auto as = Matrix::from_rows(std::move(as_rows));
-    if (!as) {
-        return make_error<std::vector<Rational>>(as.error());
-    }
-    auto as_t = as->transpose();
-    if (!as_t) {
-        return make_error<std::vector<Rational>>(as_t.error());
-    }
-    auto gram = as_t->multiply(*as);  // k x k
-    if (!gram) {
-        return make_error<std::vector<Rational>>(gram.error());
-    }
-    std::vector<std::vector<Rational>> b_rows(m, std::vector<Rational>(1));
-    for (std::size_t i = 0; i < m; ++i) {
-        b_rows[i][0] = b[i];
-    }
-    auto b_mat = Matrix::from_rows(std::move(b_rows));
-    if (!b_mat) {
-        return make_error<std::vector<Rational>>(b_mat.error());
-    }
-    auto rhs = as_t->multiply(*b_mat);  // k x 1
-    if (!rhs) {
-        return make_error<std::vector<Rational>>(rhs.error());
-    }
-    // A singular Gram (dependent tight columns under degeneracy) => domain_error: the
-    // exact support cannot be uniquely resolved, and we refuse to guess.
-    auto xs = gram->solve(*rhs);
-    if (!xs) {
-        return make_error<std::vector<Rational>>(xs.error());
-    }
-    for (std::size_t t = 0; t < k; ++t) {
-        x[support[t]] = xs->at(t, 0);
-    }
-    return x;
+                    // --- Exact recovery on the support via normal equations through nimblecas.matrix -
+                    // On the support S, x_S is the exact solution of A_S x_S = b (consistent by
+                    // construction). Solve the square system (A_S^T A_S) x_S = A_S^T b exactly over Q.
+                    const std::size_t k = support.size();
+                    std::vector<std::vector<Rational>> as_rows(m, std::vector<Rational>(k));
+                    for (std::size_t i = 0; i < m; ++i) {
+                        for (std::size_t t = 0; t < k; ++t) {
+                            as_rows[i][t] = A[i][support[t]];
+                        }
+                    }
+                    return Matrix::from_rows(std::move(as_rows)).and_then([&](const auto& as) -> Result<std::vector<Rational>> {
+                        return as.transpose().and_then([&](const auto& as_t) -> Result<std::vector<Rational>> {
+                            // k x k
+                            return as_t.multiply(as).and_then([&](const auto& gram) -> Result<std::vector<Rational>> {
+                                std::vector<std::vector<Rational>> b_rows(m, std::vector<Rational>(1));
+                                for (std::size_t i = 0; i < m; ++i) {
+                                    b_rows[i][0] = b[i];
+                                }
+                                return Matrix::from_rows(std::move(b_rows)).and_then([&](const auto& b_mat) {
+                                    // k x 1
+                                    return as_t.multiply(b_mat);
+                                }).and_then([&](const auto& rhs) {
+                                    // A singular Gram (dependent tight columns under degeneracy) => domain_error: the
+                                    // exact support cannot be uniquely resolved, and we refuse to guess.
+                                    return gram.solve(rhs);
+                                }).and_then([&](const auto& xs) -> Result<std::vector<Rational>> {
+                                    for (std::size_t t = 0; t < k; ++t) {
+                                        x[support[t]] = xs.at(t, 0);
+                                    }
+                                    return std::move(x);
+                                });
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    });
 }
 
 // --- mutual coherence (exact squared form) ---------------------------------------
@@ -326,46 +290,35 @@ auto mutual_coherence_squared(const std::vector<std::vector<Rational>>& A) -> Re
 
     // Precompute the exact squared norms ||a_j||^2; a zero norm is undefined coherence.
     std::vector<Rational> norms(n);
-    for (std::size_t j = 0; j < n; ++j) {
-        auto nn = column_dot(A, j, j);
-        if (!nn) {
-            return make_error<Rational>(nn.error());
-        }
-        if (nn->is_zero()) {
-            return make_error<Rational>(MathError::domain_error);  // zero-norm atom
-        }
-        norms[j] = *nn;
-    }
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
+        return column_dot(A, j, j).and_then([&](const auto& nn) -> Result<void> {
+            if (nn.is_zero()) {
+                return make_error<void>(MathError::domain_error);  // zero-norm atom
+            }
+            norms[j] = nn;
+            return {};
+        });
+    }).and_then([&]() -> Result<Rational> {
 
-    Rational best;  // 0/1: the running maximum squared coherence
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = i + 1; j < n; ++j) {
-            auto dot = column_dot(A, i, j);
-            if (!dot) {
-                return make_error<Rational>(dot.error());
-            }
-            auto num = dot->multiply(*dot);  // <a_i,a_j>^2 >= 0
-            if (!num) {
-                return make_error<Rational>(num.error());
-            }
-            auto den = norms[i].multiply(norms[j]);  // > 0
-            if (!den) {
-                return make_error<Rational>(den.error());
-            }
-            auto ratio = num->divide(*den);
-            if (!ratio) {
-                return make_error<Rational>(ratio.error());
-            }
-            auto cmp = compare(*ratio, best);
-            if (!cmp) {
-                return make_error<Rational>(cmp.error());
-            }
-            if (*cmp > 0) {
-                best = *ratio;
-            }
-        }
-    }
-    return best;
+        Rational best;  // 0/1: the running maximum squared coherence
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+            return try_for_each(std::views::iota(i + 1, std::max<std::size_t>(i + 1, n)), [&](std::size_t j) -> Result<void> {
+                return column_dot(A, i, j).and_then([&](const auto& dot) {
+                    // <a_i,a_j>^2 >= 0
+                    return dot.multiply(dot);
+                }).and_then([&](const auto& num) -> Result<void> {
+                    // > 0
+                    return norms[i].multiply(norms[j]).and_then([&](const auto& den) { return num.divide(den); }).and_then([&](const auto& ratio) -> Result<void> {
+                        return compare(ratio, best).transform([&](const auto& cmp) {
+                            if (cmp > 0) {
+                                best = ratio;
+                            }
+                        });
+                    });
+                });
+            });
+        }).and_then([&]() -> Result<Rational> { return std::move(best); });
+    });
 }
 
 auto coherence_guarantees_recovery(const Rational& mu_squared, std::size_t k) -> Result<bool> {
@@ -379,19 +332,11 @@ auto coherence_guarantees_recovery(const Rational& mu_squared, std::size_t k) ->
     // (all quantities non-negative). Everything below stays exact over Q.
     const std::int64_t two_k_minus_1 = static_cast<std::int64_t>(2 * k - 1);
     const Rational factor = Rational::from_int(two_k_minus_1);
-    auto sq = factor.multiply(factor);  // (2k - 1)^2
-    if (!sq) {
-        return make_error<bool>(sq.error());
-    }
-    auto lhs = mu_squared.multiply(*sq);  // mu^2 (2k - 1)^2
-    if (!lhs) {
-        return make_error<bool>(lhs.error());
-    }
-    auto cmp = compare(*lhs, Rational::from_int(1));
-    if (!cmp) {
-        return make_error<bool>(cmp.error());
-    }
-    return *cmp < 0;
+    // (2k - 1)^2
+    return factor.multiply(factor).and_then([&](const auto& sq) {
+        // mu^2 (2k - 1)^2
+        return mu_squared.multiply(sq);
+    }).and_then([&](const auto& lhs) { return compare(lhs, Rational::from_int(1)); }).and_then([&](const auto& cmp) -> Result<bool> { return cmp < 0; });
 }
 
 // --- OMP (numerical) -------------------------------------------------------------
@@ -456,7 +401,7 @@ auto cosamp(std::span<const double> A, std::size_t rows, std::size_t cols, std::
     }
     std::vector<double> r(b.begin(), b.end());
 
-    for (int iter = 0; iter < max_iter && norm2(r) > tol; ++iter) {
+    return try_for_each(std::views::iota(0) | std::views::take_while([&](int iter) { return iter < max_iter && norm2(r) > tol; }), [&](int iter) -> Result<void> {
         // Signal proxy A^T r, and its 2k largest-magnitude coordinates.
         std::vector<double> proxy(cols, 0.0);
         for (std::size_t j = 0; j < cols; ++j) {
@@ -482,22 +427,19 @@ auto cosamp(std::span<const double> A, std::size_t rows, std::size_t cols, std::
         }
 
         // Least-squares on the merged support, then prune back to the k largest.
-        auto coeffs = least_squares(A, rows, cols, b, merged);
-        if (!coeffs) {
-            return coeffs;
-        }
-        std::vector<double> full(cols, 0.0);
-        for (std::size_t t = 0; t < merged.size(); ++t) {
-            full[merged[t]] = (*coeffs)[t];
-        }
-        const auto keep = largest_magnitude(full, k);
-        std::ranges::fill(x, 0.0);
-        for (std::size_t j : keep) {
-            x[j] = full[j];
-        }
-        r = residual(A, rows, cols, b, x);
-    }
-    return x;
+        return least_squares(A, rows, cols, b, merged).transform([&](const auto& coeffs) {
+            std::vector<double> full(cols, 0.0);
+            for (std::size_t t = 0; t < merged.size(); ++t) {
+                full[merged[t]] = coeffs[t];
+            }
+            const auto keep = largest_magnitude(full, k);
+            std::ranges::fill(x, 0.0);
+            for (std::size_t j : keep) {
+                x[j] = full[j];
+            }
+            r = residual(A, rows, cols, b, x);
+        });
+    }).and_then([&]() -> Result<std::vector<double>> { return std::move(x); });
 }
 
 // --- Iterative Hard Thresholding (numerical) -------------------------------------

@@ -328,9 +328,9 @@ auto unit_group_factors(u64 p, std::size_t n) -> Result<std::map<BigInt, std::ui
     std::map<BigInt, std::uint32_t> primes;
     std::map<std::size_t, BigInt> cyclotomic;
     const BigInt limit = big(2).pow(kMaxFactorBits);
-    for (std::size_t d = 1; d <= n; ++d) {
+    return try_for_each(std::views::iota(1UZ, std::max<std::size_t>(1, n + 1)), [&](std::size_t d) -> Result<void> {
         if (n % d != 0) {
-            continue;
+            return {};
         }
         BigInt value = big(p).pow(d).subtract(big(1));
         for (const auto& [e, phi] : cyclotomic) {
@@ -340,20 +340,18 @@ auto unit_group_factors(u64 p, std::size_t n) -> Result<std::map<BigInt, std::ui
         }
         cyclotomic.emplace(d, value);
         if (value > limit) {
-            return make_error<std::map<BigInt, std::uint32_t>>(MathError::not_converged);
+            return make_error<void>(MathError::not_converged);
         }
-        const auto f = integers::factor(value);
-        if (!f) {
-            return std::unexpected(f.error());
-        }
-        if (!f->complete() || !std::ranges::all_of(f->primes, &integers::PrimePower::proved)) {
-            return make_error<std::map<BigInt, std::uint32_t>>(MathError::not_converged);
-        }
-        for (const auto& power : f->primes) {
-            primes[power.prime] += power.exponent;
-        }
-    }
-    return primes;
+        return integers::factor(value).and_then([&](const auto& f) -> Result<void> {
+            if (!f.complete() || !std::ranges::all_of(f.primes, &integers::PrimePower::proved)) {
+                return make_error<void>(MathError::not_converged);
+            }
+            for (const auto& power : f.primes) {
+                primes[power.prime] += power.exponent;
+            }
+            return {};
+        });
+    }).and_then([&]() -> Result<std::map<BigInt, std::uint32_t>> { return std::move(primes); });
 }
 
 auto order_of(const ExtensionOps& ops, const Element& a,
@@ -750,18 +748,16 @@ auto Field::norm(const Element& a) const -> Result<std::uint64_t> {
 }
 
 auto Field::minimal_polynomial(const Element& a) const -> Result<std::vector<std::uint64_t>> {
-    const auto orbit = conjugates(a);
-    if (!orbit) {
-        return std::unexpected(orbit.error());
-    }
-    const auto ops = ops_of(*this);
-    FieldPoly product{ops.one()};
-    for (const Element& root : *orbit) {
-        product = times(ops, product, FieldPoly{ops.sub(ops.zero(), root), ops.one()});
-    }
-    // The product over a Frobenius orbit has its coefficients in F_p.
-    return std::ranges::to<std::vector<u64>>(
-        product | std::views::transform([](const Element& c) { return c.front(); }));
+    return conjugates(a).and_then([&](const auto& orbit) -> Result<std::vector<std::uint64_t>> {
+        const auto ops = ops_of(*this);
+        FieldPoly product{ops.one()};
+        for (const Element& root : orbit) {
+            product = times(ops, product, FieldPoly{ops.sub(ops.zero(), root), ops.one()});
+        }
+        // The product over a Frobenius orbit has its coefficients in F_p.
+        return std::ranges::to<std::vector<u64>>(
+            product | std::views::transform([](const Element& c) { return c.front(); }));
+    });
 }
 
 auto Field::element_order(const Element& a) const -> Result<BigInt> {
@@ -769,11 +765,7 @@ auto Field::element_order(const Element& a) const -> Result<BigInt> {
     if (!contains(a) || ops.is_zero(a)) {
         return make_error<BigInt>(MathError::domain_error);
     }
-    const auto primes = unit_group_factors(p_, degree());
-    if (!primes) {
-        return std::unexpected(primes.error());
-    }
-    return order_of(ops, a, *primes);
+    return unit_group_factors(p_, degree()).and_then([&](const auto& primes) -> Result<BigInt> { return order_of(ops, a, primes); });
 }
 
 auto Field::is_primitive(const Element& a) const -> Result<bool> {
@@ -788,26 +780,24 @@ auto Field::is_primitive(const Element& a) const -> Result<bool> {
 }
 
 auto Field::primitive_element() const -> Result<Element> {
-    const auto primes = unit_group_factors(p_, degree());
-    if (!primes) {
-        return std::unexpected(primes.error());
-    }
-    const auto ops = ops_of(*this);
-    const BigInt group = order().subtract(big(1));
-    // No element of F_p generates a proper extension, so the search starts above it.
-    const BigInt first = degree() == 1 ? big(1) : big(p_);
-    for (u64 k = 0; k < kPrimitiveSearch; ++k) {
-        const auto a = from_index(first.add(big(k)));
-        if (!a) {
-            break;
+    return unit_group_factors(p_, degree()).and_then([&](const auto& primes) -> Result<Element> {
+        const auto ops = ops_of(*this);
+        const BigInt group = order().subtract(big(1));
+        // No element of F_p generates a proper extension, so the search starts above it.
+        const BigInt first = degree() == 1 ? big(1) : big(p_);
+        for (u64 k = 0; k < kPrimitiveSearch; ++k) {
+            const auto a = from_index(first.add(big(k)));
+            if (!a) {
+                break;
+            }
+            if (std::ranges::all_of(primes, [&](const auto& prime) {
+                    return ops.pow(*a, quotient(group, prime.first)) != ops.one();
+                })) {
+                return *a;
+            }
         }
-        if (std::ranges::all_of(*primes, [&](const auto& prime) {
-                return ops.pow(*a, quotient(group, prime.first)) != ops.one();
-            })) {
-            return *a;
-        }
-    }
-    return make_error<Element>(MathError::not_converged);
+        return make_error<Element>(MathError::not_converged);
+    });
 }
 
 auto Field::discrete_log(const Element& base, const Element& a) const
@@ -820,49 +810,47 @@ auto Field::discrete_log(const Element& base, const Element& a) const
     if (ops.is_zero(a)) {
         return Answer{std::nullopt};
     }
-    const auto primes = unit_group_factors(p_, degree());
-    if (!primes) {
-        return std::unexpected(primes.error());
-    }
-    const BigInt order = order_of(ops, base, *primes);
-    // The group is cyclic, so the powers of base are exactly the elements whose order divides its.
-    if (ops.pow(a, order) != ops.one()) {
-        return Answer{std::nullopt};
-    }
-    std::vector<BigInt> residues;
-    std::vector<BigInt> moduli;
-    for (const auto& [prime, exponent] : *primes) {
-        std::uint32_t e = 0;
-        BigInt power = big(1);
-        while (e < exponent && divided(order, power.multiply(prime)).second.is_zero()) {
-            power = power.multiply(prime);
-            ++e;
+    return unit_group_factors(p_, degree()).and_then([&](const auto& primes) -> Result<std::optional<BigInt>> {
+        const BigInt order = order_of(ops, base, primes);
+        // The group is cyclic, so the powers of base are exactly the elements whose order divides its.
+        if (ops.pow(a, order) != ops.one()) {
+            return Answer{std::nullopt};
         }
-        if (e == 0) {
-            continue;
+        std::vector<BigInt> residues;
+        std::vector<BigInt> moduli;
+        for (const auto& [prime, exponent] : primes) {
+            std::uint32_t e = 0;
+            BigInt power = big(1);
+            while (e < exponent && divided(order, power.multiply(prime)).second.is_zero()) {
+                power = power.multiply(prime);
+                ++e;
+            }
+            if (e == 0) {
+                continue;
+            }
+            if (prime > big(kMaxSubgroup)) {
+                return make_error<std::optional<BigInt>>(MathError::not_converged);
+            }
+            const BigInt cofactor = quotient(order, power);
+            const Element g = ops.pow(base, cofactor);
+            const Element h = ops.pow(a, cofactor);
+            const Element gamma = ops.pow(g, quotient(power, prime));
+            BigInt x;
+            BigInt digit = big(1);
+            for (std::uint32_t k = 0; k < e; ++k) {
+                const Element rest = ops.mul(ops.inv(ops.pow(g, x)), h);
+                const Element target = ops.pow(rest, quotient(power, digit.multiply(prime)));
+                x = x.add(digit.multiply(big(baby_giant(ops, gamma, target, to_u64(prime)))));
+                digit = digit.multiply(prime);
+            }
+            residues.push_back(x);
+            moduli.push_back(power);
         }
-        if (prime > big(kMaxSubgroup)) {
-            return make_error<std::optional<BigInt>>(MathError::not_converged);
+        if (moduli.empty()) {
+            return Answer{BigInt{}};
         }
-        const BigInt cofactor = quotient(order, power);
-        const Element g = ops.pow(base, cofactor);
-        const Element h = ops.pow(a, cofactor);
-        const Element gamma = ops.pow(g, quotient(power, prime));
-        BigInt x;
-        BigInt digit = big(1);
-        for (std::uint32_t k = 0; k < e; ++k) {
-            const Element rest = ops.mul(ops.inv(ops.pow(g, x)), h);
-            const Element target = ops.pow(rest, quotient(power, digit.multiply(prime)));
-            x = x.add(digit.multiply(big(baby_giant(ops, gamma, target, to_u64(prime)))));
-            digit = digit.multiply(prime);
-        }
-        residues.push_back(x);
-        moduli.push_back(power);
-    }
-    if (moduli.empty()) {
-        return Answer{BigInt{}};
-    }
-    return nimblecas::crt(residues, moduli).and_then([&](const BigInt& x) { return x.mod(order); }).transform([](BigInt x) { return std::optional{std::move(x)}; });
+        return nimblecas::crt(residues, moduli).and_then([&](const BigInt& x) { return x.mod(order); }).transform([](BigInt x) { return std::optional{std::move(x)}; });
+    });
 }
 
 // ---- PolynomialRing ---------------------------------------------------------------------------
@@ -880,53 +868,32 @@ auto PolynomialRing::from_integers(std::span<const std::int64_t> c) const -> Res
 }
 
 auto PolynomialRing::add(const FieldPoly& f, const FieldPoly& g) const -> Result<FieldPoly> {
-    const auto a = make(f);
-    const auto b = make(g);
-    if (!a || !b) {
-        return std::unexpected(!a ? a.error() : b.error());
-    }
-    return plus(ops_of(field_), *a, *b);
+    return zip_results(make(f), make(g)).and_then(unpacked([&](const auto& a, const auto& b) -> Result<FieldPoly> { return plus(ops_of(field_), a, b); }));
 }
 auto PolynomialRing::subtract(const FieldPoly& f, const FieldPoly& g) const -> Result<FieldPoly> {
-    const auto a = make(f);
-    const auto b = make(g);
-    if (!a || !b) {
-        return std::unexpected(!a ? a.error() : b.error());
-    }
-    return minus(ops_of(field_), *a, *b);
+    return zip_results(make(f), make(g)).and_then(unpacked([&](const auto& a, const auto& b) -> Result<FieldPoly> { return minus(ops_of(field_), a, b); }));
 }
 auto PolynomialRing::multiply(const FieldPoly& f, const FieldPoly& g) const -> Result<FieldPoly> {
-    const auto a = make(f);
-    const auto b = make(g);
-    if (!a || !b) {
-        return std::unexpected(!a ? a.error() : b.error());
-    }
-    if (!a->empty() && !b->empty() && a->size() + b->size() > kMaxPolyDegree + 2) {
-        return make_error<FieldPoly>(MathError::overflow);
-    }
-    return times(ops_of(field_), *a, *b);
+    return zip_results(make(f), make(g)).and_then(unpacked([&](const auto& a, const auto& b) -> Result<FieldPoly> {
+        if (!a.empty() && !b.empty() && a.size() + b.size() > kMaxPolyDegree + 2) {
+            return make_error<FieldPoly>(MathError::overflow);
+        }
+        return times(ops_of(field_), a, b);
+    }));
 }
 
 auto PolynomialRing::divide(const FieldPoly& f, const FieldPoly& g) const -> Result<PolyDivision> {
-    const auto a = make(f);
-    const auto b = make(g);
-    if (!a || !b) {
-        return std::unexpected(!a ? a.error() : b.error());
-    }
-    if (b->empty()) {
-        return make_error<PolyDivision>(MathError::division_by_zero);
-    }
-    auto [q, r] = long_division(ops_of(field_), *a, *b);
-    return PolyDivision{std::move(q), std::move(r)};
+    return zip_results(make(f), make(g)).and_then(unpacked([&](const auto& a, const auto& b) -> Result<PolyDivision> {
+        if (b.empty()) {
+            return make_error<PolyDivision>(MathError::division_by_zero);
+        }
+        auto [q, r] = long_division(ops_of(field_), a, b);
+        return PolyDivision{std::move(q), std::move(r)};
+    }));
 }
 
 auto PolynomialRing::gcd(const FieldPoly& f, const FieldPoly& g) const -> Result<FieldPoly> {
-    const auto a = make(f);
-    const auto b = make(g);
-    if (!a || !b) {
-        return std::unexpected(!a ? a.error() : b.error());
-    }
-    return common_divisor(ops_of(field_), *a, *b);
+    return zip_results(make(f), make(g)).and_then(unpacked([&](const auto& a, const auto& b) -> Result<FieldPoly> { return common_divisor(ops_of(field_), a, b); }));
 }
 
 auto PolynomialRing::monic(const FieldPoly& f) const -> Result<FieldPoly> {
@@ -958,30 +925,27 @@ auto PolynomialRing::evaluate(const FieldPoly& f, const Element& x) const -> Res
 
 auto PolynomialRing::power_mod(const FieldPoly& f, const BigInt& e, const FieldPoly& g) const
     -> Result<FieldPoly> {
-    const auto a = make(f);
-    const auto m = make(g);
-    if (!a || !m) {
-        return std::unexpected(!a ? a.error() : m.error());
-    }
-    if (m->empty()) {
-        return make_error<FieldPoly>(MathError::division_by_zero);
-    }
-    if (e.is_negative()) {
-        return make_error<FieldPoly>(MathError::domain_error);
-    }
-    const auto ops = ops_of(field_);
-    const BigInt radix = big(u64{1} << 32U);
-    FieldPoly square = remainder(ops, *a, *m);
-    FieldPoly r = remainder(ops, FieldPoly{ops.one()}, *m);
-    for (BigInt rest = e; !rest.is_zero();) {
-        const auto [q, low] = divided(rest, radix);
-        r = times_mod(ops, r, power_small(ops, square, to_u64(low), *m), *m);
-        rest = q;
-        if (!rest.is_zero()) {
-            square = power_small(ops, std::move(square), u64{1} << 32U, *m);
+    return zip_results(make(f), make(g)).and_then(unpacked([&](const auto& a, const auto& m) -> Result<FieldPoly> {
+        if (m.empty()) {
+            return make_error<FieldPoly>(MathError::division_by_zero);
         }
-    }
-    return r;
+        if (e.is_negative()) {
+            return make_error<FieldPoly>(MathError::domain_error);
+        }
+        const auto ops = ops_of(field_);
+        const BigInt radix = big(u64{1} << 32U);
+        FieldPoly square = remainder(ops, a, m);
+        FieldPoly r = remainder(ops, FieldPoly{ops.one()}, m);
+        for (BigInt rest = e; !rest.is_zero();) {
+            const auto [q, low] = divided(rest, radix);
+            r = times_mod(ops, r, power_small(ops, square, to_u64(low), m), m);
+            rest = q;
+            if (!rest.is_zero()) {
+                square = power_small(ops, std::move(square), u64{1} << 32U, m);
+            }
+        }
+        return std::move(r);
+    }));
 }
 
 auto PolynomialRing::is_irreducible(const FieldPoly& f) const -> Result<bool> {
@@ -998,85 +962,75 @@ auto PolynomialRing::is_irreducible(const FieldPoly& f) const -> Result<bool> {
 }
 
 auto PolynomialRing::squarefree(const FieldPoly& f) const -> Result<std::vector<PolyFactor>> {
-    const auto a = monic(f);
-    if (!a) {
-        return std::unexpected(a.error());
-    }
-    std::vector<PolyFactor> out;
-    squarefree_parts(ops_of(field_), *a, 1, out);
-    std::ranges::sort(out, {}, &PolyFactor::multiplicity);
-    return out;
+    return monic(f).and_then([&](const auto& a) -> Result<std::vector<PolyFactor>> {
+        std::vector<PolyFactor> out;
+        squarefree_parts(ops_of(field_), a, 1, out);
+        std::ranges::sort(out, {}, &PolyFactor::multiplicity);
+        return std::move(out);
+    });
 }
 
 auto PolynomialRing::distinct_degree(const FieldPoly& f) const
     -> Result<std::vector<DegreePart>> {
-    const auto a = make(f);
-    if (!a) {
-        return std::unexpected(a.error());
-    }
-    const auto ops = ops_of(field_);
-    if (a->empty() || a->back() != ops.one() || !is_squarefree(ops, *a)) {
-        return make_error<std::vector<DegreePart>>(MathError::domain_error);
-    }
-    return degree_parts(ops, *a);
+    return make(f).and_then([&](const auto& a) -> Result<std::vector<DegreePart>> {
+        const auto ops = ops_of(field_);
+        if (a.empty() || a.back() != ops.one() || !is_squarefree(ops, a)) {
+            return make_error<std::vector<DegreePart>>(MathError::domain_error);
+        }
+        return degree_parts(ops, a);
+    });
 }
 
 auto PolynomialRing::equal_degree(const FieldPoly& f, std::size_t d) const
     -> Result<std::vector<FieldPoly>> {
-    const auto parts = distinct_degree(f);
-    if (!parts) {
-        return std::unexpected(parts.error());
-    }
-    if (d == 0 || parts->size() != 1 || parts->front().degree != d) {
-        return make_error<std::vector<FieldPoly>>(MathError::domain_error);
-    }
-    return equal_degree_factors(ops_of(field_), parts->front().product, d);
+    return distinct_degree(f).and_then([&](const auto& parts) -> Result<std::vector<FieldPoly>> {
+        if (d == 0 || parts.size() != 1 || parts.front().degree != d) {
+            return make_error<std::vector<FieldPoly>>(MathError::domain_error);
+        }
+        return equal_degree_factors(ops_of(field_), parts.front().product, d);
+    });
 }
 
 auto PolynomialRing::factor(const FieldPoly& f) const -> Result<PolyFactorization> {
-    const auto a = make(f);
-    if (!a) {
-        return std::unexpected(a.error());
-    }
-    if (a->empty()) {
-        return make_error<PolyFactorization>(MathError::domain_error);
-    }
-    const auto ops = ops_of(field_);
-    std::vector<PolyFactor> parts;
-    squarefree_parts(ops, made_monic(ops, *a), 1, parts);
-    PolyFactorization out{.leading = a->back(), .factors = {}};
-    for (const PolyFactor& part : parts) {
-        for (const DegreePart& same : degree_parts(ops, part.factor)) {
-            for (FieldPoly& g : equal_degree_factors(ops, same.product, same.degree)) {
-                out.factors.push_back({std::move(g), part.multiplicity});
+    return make(f).and_then([&](const auto& a) -> Result<PolyFactorization> {
+        if (a.empty()) {
+            return make_error<PolyFactorization>(MathError::domain_error);
+        }
+        const auto ops = ops_of(field_);
+        std::vector<PolyFactor> parts;
+        squarefree_parts(ops, made_monic(ops, a), 1, parts);
+        PolyFactorization out{.leading = a.back(), .factors = {}};
+        for (const PolyFactor& part : parts) {
+            for (const DegreePart& same : degree_parts(ops, part.factor)) {
+                for (FieldPoly& g : equal_degree_factors(ops, same.product, same.degree)) {
+                    out.factors.push_back({std::move(g), part.multiplicity});
+                }
             }
         }
-    }
-    std::ranges::sort(out.factors, poly_less, &PolyFactor::factor);
-    return out;
+        std::ranges::sort(out.factors, poly_less, &PolyFactor::factor);
+        return std::move(out);
+    });
 }
 
 auto PolynomialRing::roots(const FieldPoly& f) const -> Result<std::vector<Element>> {
-    const auto a = monic(f);
-    if (!a) {
-        return std::unexpected(a.error());
-    }
-    const auto ops = ops_of(field_);
-    std::vector<Element> out;
-    if (a->size() < 2) {
-        return out;
-    }
-    // gcd(x^q - x, f) is the product of x - r over the roots r.
-    const FieldPoly linear =
-        common_divisor(ops, minus(ops, power_q(ops, variable(ops), *a), variable(ops)), *a);
-    if (linear.size() < 2) {
-        return out;
-    }
-    for (const FieldPoly& g : equal_degree_factors(ops, linear, 1)) {
-        out.push_back(ops.sub(ops.zero(), g.front()));
-    }
-    std::ranges::sort(out, element_less);
-    return out;
+    return monic(f).and_then([&](const auto& a) -> Result<std::vector<Element>> {
+        const auto ops = ops_of(field_);
+        std::vector<Element> out;
+        if (a.size() < 2) {
+            return std::move(out);
+        }
+        // gcd(x^q - x, f) is the product of x - r over the roots r.
+        const FieldPoly linear =
+            common_divisor(ops, minus(ops, power_q(ops, variable(ops), a), variable(ops)), a);
+        if (linear.size() < 2) {
+            return std::move(out);
+        }
+        for (const FieldPoly& g : equal_degree_factors(ops, linear, 1)) {
+            out.push_back(ops.sub(ops.zero(), g.front()));
+        }
+        std::ranges::sort(out, element_less);
+        return std::move(out);
+    });
 }
 
 }  // namespace nimblecas::gf

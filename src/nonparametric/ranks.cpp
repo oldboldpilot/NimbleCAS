@@ -210,50 +210,48 @@ auto mann_whitney(std::span<const double> x, std::span<const double> y, Alternat
     }
     Values all(x.begin(), x.end());
     all.insert(all.end(), y.begin(), y.end());
-    const auto ranks = average_ranks(all);
-    if (!ranks) {
-        return make_error<RankTest>(ranks.error());
-    }
-    const double a = static_cast<double>(n1);
-    const double b = static_cast<double>(n2);
-    const double rank_sum = std::accumulate(ranks->begin(),
-                                            ranks->begin() + static_cast<std::ptrdiff_t>(n1), 0.0);
-    const double u = rank_sum - a * (a + 1.0) / 2.0;
-    const bool small = n1 * n2 <= 2500 && n1 + n2 <= 600;
-    if (method == PValueMethod::exact && !small) {
-        return make_error<RankTest>(MathError::not_implemented);
-    }
-    if (method == PValueMethod::exact || (method == PValueMethod::automatic && small)) {
-        // count(k, s): subsets of k of the doubled midranks with sum s.
-        const auto items = doubled(*ranks);
-        std::vector<std::size_t> sorted = items;
-        std::ranges::sort(sorted, std::greater{});
-        std::size_t largest = 0;
-        for (std::size_t i = 0; i < n1; ++i) {
-            largest += sorted[i];
+    return average_ranks(all).and_then([&](const auto& ranks) -> Result<RankTest> {
+        const double a = static_cast<double>(n1);
+        const double b = static_cast<double>(n2);
+        const double rank_sum = std::accumulate(ranks.begin(),
+                                                ranks.begin() + static_cast<std::ptrdiff_t>(n1), 0.0);
+        const double u = rank_sum - a * (a + 1.0) / 2.0;
+        const bool small = n1 * n2 <= 2500 && n1 + n2 <= 600;
+        if (method == PValueMethod::exact && !small) {
+            return make_error<RankTest>(MathError::not_implemented);
         }
-        std::vector<Values> count(n1 + 1, Values(largest + 1, 0.0));
-        count.front().front() = 1.0;
-        std::size_t seen = 0;
-        for (const std::size_t r : items) {
-            ++seen;
-            for (std::size_t k = std::min(n1, seen); k >= 1; --k) {
-                const std::size_t below = k - 1;
-                const Values& from = count[below];
-                Values& to = count[k];
-                for (std::size_t s = r; s <= largest; ++s) {
-                    const std::size_t rest = s - r;
-                    to[s] += from[rest];
+        if (method == PValueMethod::exact || (method == PValueMethod::automatic && small)) {
+            // count(k, s): subsets of k of the doubled midranks with sum s.
+            const auto items = doubled(ranks);
+            std::vector<std::size_t> sorted = items;
+            std::ranges::sort(sorted, std::greater{});
+            std::size_t largest = 0;
+            for (std::size_t i = 0; i < n1; ++i) {
+                largest += sorted[i];
+            }
+            std::vector<Values> count(n1 + 1, Values(largest + 1, 0.0));
+            count.front().front() = 1.0;
+            std::size_t seen = 0;
+            for (const std::size_t r : items) {
+                ++seen;
+                for (std::size_t k = std::min(n1, seen); k >= 1; --k) {
+                    const std::size_t below = k - 1;
+                    const Values& from = count[below];
+                    Values& to = count[k];
+                    for (std::size_t s = r; s <= largest; ++s) {
+                        const std::size_t rest = s - r;
+                        to[s] += from[rest];
+                    }
                 }
             }
+            const auto [lower, upper] =
+                tails(count.back(), static_cast<std::size_t>(std::llround(2.0 * rank_sum)));
+            return RankTest{u, choose_tail(alternative, lower, upper), true};
         }
-        const auto [lower, upper] =
-            tails(count.back(), static_cast<std::size_t>(std::llround(2.0 * rank_sum)));
-        return RankTest{u, choose_tail(alternative, lower, upper), true};
-    }
-    const double n = a + b;
-    const double variance = a * b / 12.0 * (n + 1.0 - tie_term(all) / (n * (n - 1.0)));
-    return normal_test(u, u - a * b / 2.0, variance, alternative, 0.5);
+        const double n = a + b;
+        const double variance = a * b / 12.0 * (n + 1.0 - tie_term(all) / (n * (n - 1.0)));
+        return normal_test(u, u - a * b / 2.0, variance, alternative, 0.5);
+    });
 }
 
 auto wilcoxon_signed_rank(std::span<const double> x, Alternative alternative, PValueMethod method)
@@ -272,43 +270,41 @@ auto wilcoxon_signed_rank(std::span<const double> x, Alternative alternative, PV
     if (magnitudes.empty()) {
         return make_error<RankTest>(MathError::undefined_value);
     }
-    const auto ranks = average_ranks(magnitudes);
-    if (!ranks) {
-        return make_error<RankTest>(ranks.error());
-    }
-    double w = 0.0;
-    for (std::size_t i = 0; i < ranks->size(); ++i) {
-        w += positive[i] ? (*ranks)[i] : 0.0;
-    }
-    const std::size_t n = magnitudes.size();
-    const bool small = n <= 500;
-    if (method == PValueMethod::exact && !small) {
-        return make_error<RankTest>(MathError::not_implemented);
-    }
-    if (method == PValueMethod::exact || (method == PValueMethod::automatic && n <= 100)) {
-        // Each sign is positive with probability 1/2: the distribution of the sum.
-        Values probability(n * (n + 1) + 1, 0.0);
-        probability.front() = 1.0;
-        std::size_t reach = 0;
-        for (const std::size_t r : doubled(*ranks)) {
-            reach += r;
-            for (std::size_t s = reach + 1; s-- > 0;) {
-                double value = 0.5 * probability[s];
-                if (s >= r) {
-                    const std::size_t rest = s - r;
-                    value += 0.5 * probability[rest];
-                }
-                probability[s] = value;
-            }
+    return average_ranks(magnitudes).and_then([&](const auto& ranks) -> Result<RankTest> {
+        double w = 0.0;
+        for (std::size_t i = 0; i < ranks.size(); ++i) {
+            w += positive[i] ? ranks[i] : 0.0;
         }
-        const auto [lower, upper] =
-            tails(probability, static_cast<std::size_t>(std::llround(2.0 * w)));
-        return RankTest{w, choose_tail(alternative, lower, upper), true};
-    }
-    const double m = static_cast<double>(n);
-    const double variance =
-        m * (m + 1.0) * (2.0 * m + 1.0) / 24.0 - tie_term(magnitudes) / 48.0;
-    return normal_test(w, w - m * (m + 1.0) / 4.0, variance, alternative, 0.0);
+        const std::size_t n = magnitudes.size();
+        const bool small = n <= 500;
+        if (method == PValueMethod::exact && !small) {
+            return make_error<RankTest>(MathError::not_implemented);
+        }
+        if (method == PValueMethod::exact || (method == PValueMethod::automatic && n <= 100)) {
+            // Each sign is positive with probability 1/2: the distribution of the sum.
+            Values probability(n * (n + 1) + 1, 0.0);
+            probability.front() = 1.0;
+            std::size_t reach = 0;
+            for (const std::size_t r : doubled(ranks)) {
+                reach += r;
+                for (std::size_t s = reach + 1; s-- > 0;) {
+                    double value = 0.5 * probability[s];
+                    if (s >= r) {
+                        const std::size_t rest = s - r;
+                        value += 0.5 * probability[rest];
+                    }
+                    probability[s] = value;
+                }
+            }
+            const auto [lower, upper] =
+                tails(probability, static_cast<std::size_t>(std::llround(2.0 * w)));
+            return RankTest{w, choose_tail(alternative, lower, upper), true};
+        }
+        const double m = static_cast<double>(n);
+        const double variance =
+            m * (m + 1.0) * (2.0 * m + 1.0) / 24.0 - tie_term(magnitudes) / 48.0;
+        return normal_test(w, w - m * (m + 1.0) / 4.0, variance, alternative, 0.0);
+    });
 }
 
 auto sign_test(std::span<const double> x, Alternative alternative) -> Result<RankTest> {
@@ -341,52 +337,46 @@ auto kruskal_wallis(const std::vector<std::vector<double>>& groups, PValueMethod
     if (groups.size() < 2 || all.size() <= groups.size()) {
         return make_error<RankTest>(MathError::domain_error);
     }
-    const auto ranks = average_ranks(all);
-    if (!ranks) {
-        return make_error<RankTest>(ranks.error());
-    }
-    const double n = static_cast<double>(all.size());
-    const double correction = 1.0 - tie_term(all) / (n * n * n - n);
-    if (!(correction > 1e-12)) {
-        return make_error<RankTest>(MathError::undefined_value);
-    }
-    // H as a function of the assignment of ranks to groups.
-    std::vector<std::size_t> label;
-    for (std::size_t g = 0; g < sizes.size(); ++g) {
-        label.insert(label.end(), sizes[g], g);
-    }
-    Values sum(sizes.size());
-    const auto h_of = [&](std::span<const std::size_t> assignment) {
-        std::ranges::fill(sum, 0.0);
-        for (std::size_t i = 0; i < assignment.size(); ++i) {
-            sum[assignment[i]] += (*ranks)[i];
+    return average_ranks(all).and_then([&](const auto& ranks) -> Result<RankTest> {
+        const double n = static_cast<double>(all.size());
+        const double correction = 1.0 - tie_term(all) / (n * n * n - n);
+        if (!(correction > 1e-12)) {
+            return make_error<RankTest>(MathError::undefined_value);
         }
-        double total = 0.0;
+        // H as a function of the assignment of ranks to groups.
+        std::vector<std::size_t> label;
         for (std::size_t g = 0; g < sizes.size(); ++g) {
-            const double d = sum[g] / static_cast<double>(sizes[g]) - (n + 1.0) / 2.0;
-            total += static_cast<double>(sizes[g]) * d * d;
+            label.insert(label.end(), sizes[g], g);
         }
-        return 12.0 / (n * (n + 1.0)) * total / correction;
-    };
-    const double h = h_of(label);
-    const bool small = multinomial(sizes) <= 2e6;
-    if (method == PValueMethod::exact && !small) {
-        return make_error<RankTest>(MathError::not_implemented);
-    }
-    if (method == PValueMethod::exact || (method == PValueMethod::automatic && small)) {
-        double count = 0.0;
-        double total = 0.0;
-        do {
-            count += h_of(label) >= h - 1e-9 * std::max(1.0, h) ? 1.0 : 0.0;
-            total += 1.0;
-        } while (std::ranges::next_permutation(label).found);
-        return RankTest{h, count / total, true};
-    }
-    const auto p = chi_square_sf(h, static_cast<double>(groups.size() - 1));
-    if (!p) {
-        return make_error<RankTest>(p.error());
-    }
-    return RankTest{h, *p, false};
+        Values sum(sizes.size());
+        const auto h_of = [&](std::span<const std::size_t> assignment) {
+            std::ranges::fill(sum, 0.0);
+            for (std::size_t i = 0; i < assignment.size(); ++i) {
+                sum[assignment[i]] += ranks[i];
+            }
+            double total = 0.0;
+            for (std::size_t g = 0; g < sizes.size(); ++g) {
+                const double d = sum[g] / static_cast<double>(sizes[g]) - (n + 1.0) / 2.0;
+                total += static_cast<double>(sizes[g]) * d * d;
+            }
+            return 12.0 / (n * (n + 1.0)) * total / correction;
+        };
+        const double h = h_of(label);
+        const bool small = multinomial(sizes) <= 2e6;
+        if (method == PValueMethod::exact && !small) {
+            return make_error<RankTest>(MathError::not_implemented);
+        }
+        if (method == PValueMethod::exact || (method == PValueMethod::automatic && small)) {
+            double count = 0.0;
+            double total = 0.0;
+            do {
+                count += h_of(label) >= h - 1e-9 * std::max(1.0, h) ? 1.0 : 0.0;
+                total += 1.0;
+            } while (std::ranges::next_permutation(label).found);
+            return RankTest{h, count / total, true};
+        }
+        return chi_square_sf(h, static_cast<double>(groups.size() - 1)).and_then([&](const auto& p) -> Result<RankTest> { return RankTest{h, p, false}; });
+    });
 }
 
 auto friedman(const RealMatrix& blocks, PValueMethod method) -> Result<RankTest> {
@@ -397,86 +387,81 @@ auto friedman(const RealMatrix& blocks, PValueMethod method) -> Result<RankTest>
     }
     std::vector<Values> ranks;
     double ties = 0.0;
-    for (std::size_t i = 0; i < n; ++i) {
-        const auto r = average_ranks(blocks.row(i));
-        if (!r) {
-            return make_error<RankTest>(r.error());
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+        return average_ranks(blocks.row(i)).transform([&](const auto& r) {
+            ranks.push_back(r);
+            ties += tie_term(blocks.row(i));
+        });
+    }).and_then([&]() -> Result<RankTest> {
+        const double dn = static_cast<double>(n);
+        const double dk = static_cast<double>(k);
+        const double correction = 1.0 - ties / (dn * (dk * dk * dk - dk));
+        if (!(correction > 1e-12)) {
+            return make_error<RankTest>(MathError::undefined_value);
         }
-        ranks.push_back(*r);
-        ties += tie_term(blocks.row(i));
-    }
-    const double dn = static_cast<double>(n);
-    const double dk = static_cast<double>(k);
-    const double correction = 1.0 - ties / (dn * (dk * dk * dk - dk));
-    if (!(correction > 1e-12)) {
-        return make_error<RankTest>(MathError::undefined_value);
-    }
-    const auto statistic = [&](std::span<const double> column_sums) {
-        double total = 0.0;
-        for (const double s : column_sums) {
-            const double d = s - dn * (dk + 1.0) / 2.0;
-            total += d * d;
-        }
-        return 12.0 / (dn * dk * (dk + 1.0)) * total / correction;
-    };
-    Values sums(k, 0.0);
-    for (const Values& r : ranks) {
-        for (std::size_t j = 0; j < k; ++j) {
-            sums[j] += r[j];
-        }
-    }
-    const double q = statistic(sums);
-    double factorial = 1.0;
-    for (std::size_t j = 2; j <= std::min<std::size_t>(k, 20); ++j) {
-        factorial *= static_cast<double>(j);
-    }
-    const bool small = k <= 9 && std::pow(factorial, dn) <= 2e6;
-    if (method == PValueMethod::exact && !small) {
-        return make_error<RankTest>(MathError::not_implemented);
-    }
-    if (method == PValueMethod::exact || (method == PValueMethod::automatic && small)) {
-        // Every within-block permutation, block by block.
-        std::vector<std::vector<Values>> orders;
-        for (Values r : ranks) {
-            std::vector<std::size_t> order(k);
-            std::iota(order.begin(), order.end(), std::size_t{0});
-            std::vector<Values> all;
-            do {
-                Values permuted(k);
-                for (std::size_t j = 0; j < k; ++j) {
-                    permuted[j] = r[order[j]];
-                }
-                all.push_back(std::move(permuted));
-            } while (std::ranges::next_permutation(order).found);
-            orders.push_back(std::move(all));
-        }
-        double count = 0.0;
-        double total = 0.0;
-        Values running(k, 0.0);
-        const auto visit = [&](auto&& self, std::size_t block) -> void {
-            if (block == n) {
-                count += statistic(running) >= q - 1e-9 * std::max(1.0, q) ? 1.0 : 0.0;
-                total += 1.0;
-                return;
+        const auto statistic = [&](std::span<const double> column_sums) {
+            double total = 0.0;
+            for (const double s : column_sums) {
+                const double d = s - dn * (dk + 1.0) / 2.0;
+                total += d * d;
             }
-            for (const Values& r : orders[block]) {
-                for (std::size_t j = 0; j < k; ++j) {
-                    running[j] += r[j];
-                }
-                self(self, block + 1);
-                for (std::size_t j = 0; j < k; ++j) {
-                    running[j] -= r[j];
-                }
-            }
+            return 12.0 / (dn * dk * (dk + 1.0)) * total / correction;
         };
-        visit(visit, 0);
-        return RankTest{q, count / total, true};
-    }
-    const auto p = chi_square_sf(q, dk - 1.0);
-    if (!p) {
-        return make_error<RankTest>(p.error());
-    }
-    return RankTest{q, *p, false};
+        Values sums(k, 0.0);
+        for (const Values& r : ranks) {
+            for (std::size_t j = 0; j < k; ++j) {
+                sums[j] += r[j];
+            }
+        }
+        const double q = statistic(sums);
+        double factorial = 1.0;
+        for (std::size_t j = 2; j <= std::min<std::size_t>(k, 20); ++j) {
+            factorial *= static_cast<double>(j);
+        }
+        const bool small = k <= 9 && std::pow(factorial, dn) <= 2e6;
+        if (method == PValueMethod::exact && !small) {
+            return make_error<RankTest>(MathError::not_implemented);
+        }
+        if (method == PValueMethod::exact || (method == PValueMethod::automatic && small)) {
+            // Every within-block permutation, block by block.
+            std::vector<std::vector<Values>> orders;
+            for (Values r : ranks) {
+                std::vector<std::size_t> order(k);
+                std::iota(order.begin(), order.end(), std::size_t{0});
+                std::vector<Values> all;
+                do {
+                    Values permuted(k);
+                    for (std::size_t j = 0; j < k; ++j) {
+                        permuted[j] = r[order[j]];
+                    }
+                    all.push_back(std::move(permuted));
+                } while (std::ranges::next_permutation(order).found);
+                orders.push_back(std::move(all));
+            }
+            double count = 0.0;
+            double total = 0.0;
+            Values running(k, 0.0);
+            const auto visit = [&](auto&& self, std::size_t block) -> void {
+                if (block == n) {
+                    count += statistic(running) >= q - 1e-9 * std::max(1.0, q) ? 1.0 : 0.0;
+                    total += 1.0;
+                    return;
+                }
+                for (const Values& r : orders[block]) {
+                    for (std::size_t j = 0; j < k; ++j) {
+                        running[j] += r[j];
+                    }
+                    self(self, block + 1);
+                    for (std::size_t j = 0; j < k; ++j) {
+                        running[j] -= r[j];
+                    }
+                }
+            };
+            visit(visit, 0);
+            return RankTest{q, count / total, true};
+        }
+        return chi_square_sf(q, dk - 1.0).and_then([&](const auto& p) -> Result<RankTest> { return RankTest{q, p, false}; });
+    });
 }
 
 auto runs_test(std::span<const double> x, double threshold, Alternative alternative,
@@ -567,16 +552,14 @@ auto spearman(std::span<const double> x, std::span<const double> y, Alternative 
     const double rest = (1.0 - *rho) * (1.0 + *rho);
     const double t = rest > 0.0 ? *rho * std::sqrt(df / rest)
                                 : std::copysign(std::numeric_limits<double>::infinity(), *rho);
-    const auto two = student_t_two_sided(t, df);
-    if (!two) {
-        return make_error<RankTest>(two.error());
-    }
-    if (alternative == Alternative::two_sided) {
-        return RankTest{*rho, *two, false};
-    }
-    // The small tail lies on the side of the sign of t.
-    const bool small = (t >= 0.0) == (alternative == Alternative::greater);
-    return RankTest{*rho, small ? 0.5 * *two : 1.0 - 0.5 * *two, false};
+    return student_t_two_sided(t, df).and_then([&](const auto& two) -> Result<RankTest> {
+        if (alternative == Alternative::two_sided) {
+            return RankTest{*rho, two, false};
+        }
+        // The small tail lies on the side of the sign of t.
+        const bool small = (t >= 0.0) == (alternative == Alternative::greater);
+        return RankTest{*rho, small ? 0.5 * two : 1.0 - 0.5 * two, false};
+    });
 }
 
 auto kendall(std::span<const double> x, std::span<const double> y, Alternative alternative,
@@ -835,11 +818,7 @@ auto mcnemar(std::int64_t b, std::int64_t c, PValueMethod method, bool continuit
     const double difference = std::max(
         std::abs(static_cast<double>(b - c)) - (continuity_correction ? 1.0 : 0.0), 0.0);
     const double statistic = difference * difference / static_cast<double>(b + c);
-    const auto p = chi_square_sf(statistic, 1.0);
-    if (!p) {
-        return make_error<RankTest>(p.error());
-    }
-    return RankTest{statistic, *p, false};
+    return chi_square_sf(statistic, 1.0).and_then([&](const auto& p) -> Result<RankTest> { return RankTest{statistic, p, false}; });
 }
 
 auto cochran_q(const std::vector<std::vector<int>>& outcomes) -> Result<RankTest> {
@@ -878,11 +857,7 @@ auto cochran_q(const std::vector<std::vector<int>>& outcomes) -> Result<RankTest
         spread += d * d;
     }
     const double q = dk * (dk - 1.0) * spread / denominator;
-    const auto p = chi_square_sf(q, dk - 1.0);
-    if (!p) {
-        return make_error<RankTest>(p.error());
-    }
-    return RankTest{q, *p, false};
+    return chi_square_sf(q, dk - 1.0).and_then([&](const auto& p) -> Result<RankTest> { return RankTest{q, p, false}; });
 }
 
 }  // namespace nimblecas

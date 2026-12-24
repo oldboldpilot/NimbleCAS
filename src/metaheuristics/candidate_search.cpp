@@ -51,24 +51,22 @@ private:
 
 auto descend(Scorer& scorer, const CandidateNeighbours& neighbours, Scored at, std::uint64_t max_steps)
     -> Result<Scored> {
-    for (std::uint64_t step = 0; step < max_steps; ++step) {
+    return try_find_first(std::views::iota(std::uint64_t{0}, std::max<std::uint64_t>(0, max_steps)), [&](std::uint64_t step) -> Result<std::optional<bool>> {
         std::optional<Scored> best;
-        for (CandidateState& next : neighbours(at.state)) {
-            const auto seen = scorer.score(std::move(next)).transform([&](Scored s) {
+        return try_for_each(neighbours(at.state), [&](CandidateState& next) -> Result<void> {
+            return scorer.score(std::move(next)).transform([&](Scored s) {
                 if (s.cost < (best ? best->cost : at.cost)) {
                     best = std::move(s);
                 }
             });
-            if (!seen) {
-                return std::unexpected(seen.error());
+        }).and_then([&]() -> Result<std::optional<bool>> {
+            if (!best) {
+                return true;
             }
-        }
-        if (!best) {
-            break;
-        }
-        at = *std::move(best);
-    }
-    return at;
+            at = *std::move(best);
+            return {};
+        });
+    }).and_then([&](const auto&) -> Result<Scored> { return at; });
 }
 
 constexpr std::uint64_t kDescent = 10'000;  // steps of one descent inside a larger search
@@ -100,10 +98,9 @@ auto simulated_annealing(const CandidateCost& cost, const CandidateMove& neighbo
         return portable_log(options.cold).and_then([&](double log_cold) {
             return scorer.allowed(start).and_then([&](Scored at) -> Result<CandidateResult> {
                 Scored best = at;
-                for (std::uint64_t i = 0; i < options.steps; ++i) {
+                return try_for_each(std::views::iota(std::uint64_t{0}, std::max<std::uint64_t>(0, options.steps)), [&](std::uint64_t i) -> Result<void> {
                     const double log_t = log_hot + (log_cold - log_hot) * (static_cast<double>(i) / steps);
-                    const auto step =
-                        portable_exp(log_t)
+                    return portable_exp(log_t)
                             .and_then([&](double t) {
                                 return scorer.score(neighbour(at.state, rng)).and_then([&](Scored next) {
                                     // -infinity for a forbidden point; the bound keeps exp in range.
@@ -122,11 +119,7 @@ auto simulated_annealing(const CandidateCost& cost, const CandidateMove& neighbo
                                     }
                                 }
                             });
-                    if (!step) {
-                        return std::unexpected(step.error());
-                    }
-                }
-                return scorer.result(std::move(best));
+                }).and_then([&]() -> Result<CandidateResult> { return scorer.result(std::move(best)); });
             });
         });
     });
@@ -164,9 +157,8 @@ auto variable_neighbourhood_search(const CandidateCost& cost, std::span<const Ca
         .and_then([&](Scored s) { return descend(scorer, neighbours, std::move(s), kDescent); })
         .and_then([&](Scored best) -> Result<CandidateResult> {
             std::size_t k = 0;
-            for (std::uint64_t round = 0; round < rounds; ++round) {
-                const auto step =
-                    scorer.score(shakes[k](best.state, rng))
+            return try_for_each(std::views::iota(std::uint64_t{0}, std::max<std::uint64_t>(0, rounds)), [&](std::uint64_t round) -> Result<void> {
+                return scorer.score(shakes[k](best.state, rng))
                         .and_then([&](Scored s) {
                             return descend(scorer, neighbours, std::move(s), kDescent);
                         })
@@ -177,11 +169,7 @@ auto variable_neighbourhood_search(const CandidateCost& cost, std::span<const Ca
                                 best = std::move(s);
                             }
                         });
-                if (!step) {
-                    return std::unexpected(step.error());
-                }
-            }
-            return scorer.result(std::move(best));
+            }).and_then([&]() -> Result<CandidateResult> { return scorer.result(std::move(best)); });
         });
 }
 
@@ -194,21 +182,18 @@ auto grasp(const CandidateCost& cost, const std::function<CandidateState(Rng&)>&
     const Rng root = Rng::seeded(seed);
     Scorer scorer(cost);
     std::optional<Scored> best;
-    for (std::uint64_t round = 0; round < rounds; ++round) {
+    return try_for_each(std::views::iota(std::uint64_t{0}, std::max<std::uint64_t>(0, rounds)), [&](std::uint64_t round) -> Result<void> {
         Rng rng = root.split(round);
-        const auto step =
-            scorer.allowed(construct(rng))
+        return scorer.allowed(construct(rng))
                 .and_then([&](Scored s) { return descend(scorer, neighbours, std::move(s), kDescent); })
                 .transform([&](Scored s) {
                     if (!best || s.cost < best->cost) {
                         best = std::move(s);
                     }
                 });
-        if (!step) {
-            return std::unexpected(step.error());
-        }
-    }
-    return scorer.result(*std::move(best));  // there was at least one round
+    }).and_then([&]() -> Result<CandidateResult> {
+        return scorer.result(*std::move(best));  // there was at least one round
+    });
 }
 
 auto genetic_algorithm(
@@ -236,7 +221,7 @@ auto genetic_algorithm(
         return std::unexpected(status.error());
     }
     Scored best = best_of(members);
-    for (std::uint64_t g = 0; g < options.generations; ++g) {
+    return try_for_each(std::views::iota(std::uint64_t{0}, std::max<std::uint64_t>(0, options.generations)), [&](std::uint64_t g) -> Result<void> {
         const auto parent = [&](std::span<const Scored> pool) {
             std::size_t chosen = pick(rng, pool.size());
             for (std::size_t i = 1; i < options.tournament; ++i) {
@@ -260,14 +245,12 @@ auto genetic_algorithm(
                                                    : child);
                               }));
         }
-        if (!status) {
-            return std::unexpected(status.error());
-        }
-        if (Scored now = best_of(members); now.cost < best.cost) {
-            best = std::move(now);
-        }
-    }
-    return scorer.result(std::move(best));
+        return status.transform([&] {
+            if (Scored now = best_of(members); now.cost < best.cost) {
+                best = std::move(now);
+            }
+        });
+    }).and_then([&]() -> Result<CandidateResult> { return scorer.result(std::move(best)); });
 }
 
 auto uniform_crossover(const CandidateState& a, const CandidateState& b, Rng& rng)

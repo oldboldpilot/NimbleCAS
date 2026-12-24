@@ -133,12 +133,7 @@ auto solve_and_add(const Geometry& g, int m, int branch, double lo, double hi, b
     if (!(std::abs(time_of_x(g.chord, x, m) - g.time) <= 1e-8 * g.time)) {
         return std::unexpected(MathError::not_converged);
     }
-    const auto solution = velocities(g, x, m, branch);
-    if (!solution) {
-        return std::unexpected(solution.error());
-    }
-    out.push_back(*solution);
-    return {};
+    return velocities(g, x, m, branch).transform([&](const auto& solution) { out.push_back(solution); });
 }
 
 // --- Relative motion -----------------------------------------------------------------------------
@@ -224,7 +219,7 @@ auto lambert(const Vec3& r1, const Vec3& r2, double tof, double mu, int max_revo
     if (const auto done = solve_and_add(g, 0, 0, -1.0, upper, true, out); !done) {
         return make_error<Out>(done.error());
     }
-    for (int m = 1; m <= max_revolutions && m * kPi < g.time; ++m) {
+    return try_find_first(std::views::iota(1) | std::views::take_while([&](int m) { return m <= max_revolutions && m * kPi < g.time; }), [&](int m) -> Result<std::optional<bool>> {
         // The least time lies in (0, 1), where the derivative of T changes sign.
         const double least = bisect(
             [&](double x) {
@@ -234,18 +229,14 @@ auto lambert(const Vec3& r1, const Vec3& r2, double tof, double mu, int max_revo
             },
             0.0, 1.0, false);
         if (!(time_of_x(g.chord, least, m) < g.time)) {
-            break;
+            return true;
         }
-        for (int branch = 1; branch <= 2; ++branch) {
-            const auto done = branch == 1
+        return try_for_each(std::views::iota(1, 2 + 1), [&](int branch) -> Result<void> {
+            return (branch == 1
                                   ? solve_and_add(g, m, branch, -1.0, least, true, out)
-                                  : solve_and_add(g, m, branch, least, 1.0, false, out);
-            if (!done) {
-                return make_error<Out>(done.error());
-            }
-        }
-    }
-    return out;
+                                  : solve_and_add(g, m, branch, least, 1.0, false, out));
+        }).and_then([&]() -> Result<std::optional<bool>> { return {}; });
+    }).and_then([&](const auto&) -> Result<Out> { return std::move(out); });
 }
 
 auto hohmann(double r1, double r2, double mu) -> Result<Transfer> {
@@ -350,23 +341,21 @@ auto flyby(const Vec3& v_in, double rp, double b_angle, const Vec3& pole, double
         return make_error<Vec3>(MathError::domain_error);
     }
     const double speed = norm(v_in);
-    const auto turn = turn_angle(speed, rp, mu);
-    if (!turn) {
-        return make_error<Vec3>(turn.error());
-    }
-    const Vec3 forward = unit(v_in);
-    const Vec3 side = cross(unit(pole), forward);
-    if (!(norm(side) > 1e-8)) {
-        return make_error<Vec3>(MathError::domain_error);
-    }
-    const Vec3 e1 = unit(side);
-    const Vec3 e2 = cross(forward, e1);
-    const Vec3 bend = combine(std::cos(b_angle), e1, std::sin(b_angle), e2);
-    const Vec3 out = scaled(speed, combine(std::cos(*turn), forward, std::sin(*turn), bend));
-    if (!finite(out)) {
-        return make_error<Vec3>(MathError::overflow);
-    }
-    return out;
+    return turn_angle(speed, rp, mu).and_then([&](const auto& turn) -> Result<Vec3> {
+        const Vec3 forward = unit(v_in);
+        const Vec3 side = cross(unit(pole), forward);
+        if (!(norm(side) > 1e-8)) {
+            return make_error<Vec3>(MathError::domain_error);
+        }
+        const Vec3 e1 = unit(side);
+        const Vec3 e2 = cross(forward, e1);
+        const Vec3 bend = combine(std::cos(b_angle), e1, std::sin(b_angle), e2);
+        const Vec3 out = scaled(speed, combine(std::cos(turn), forward, std::sin(turn), bend));
+        if (!finite(out)) {
+            return make_error<Vec3>(MathError::overflow);
+        }
+        return out;
+    });
 }
 
 auto synodic_period(double r1, double r2, double mu) -> Result<double> {
@@ -472,45 +461,44 @@ auto gravity_assist_tour(std::span<const Encounter> encounters, double central_m
         return make_error<Tour>(MathError::domain_error);
     }
     std::vector<State> bodies;
-    for (std::size_t k = 0; k < n; ++k) {
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t k) -> Result<void> {
         const Encounter& e = encounters[k];
         const std::size_t before = k == 0 ? 0 : k - 1;
         const bool ordered = k == 0 || e.time > encounters[before].time;
         if (!e.ephemeris || !finite(e.time) || !ordered) {
-            return make_error<Tour>(MathError::domain_error);
+            return make_error<void>(MathError::domain_error);
         }
-        const auto body = e.ephemeris(e.time);
-        if (!body) {
-            return std::unexpected(body.error());
-        }
-        bodies.push_back(*body);
-    }
-    Tour out;
-    Vec3 incoming{};
-    for (std::size_t k = 0; k + 1 < n; ++k) {
-        const std::size_t next = k + 1;
-        const auto leg = lambert(bodies[k].r, bodies[next].r, encounters[next].time - encounters[k].time,
-                                 central_mu, 0, false);
-        if (!leg) {
-            return std::unexpected(leg.error());
-        }
-        const Vec3 leaving = combine(1.0, leg->front().v1, -1.0, bodies[k].v);
-        if (k == 0) {
-            out.departure_v_infinity = norm(leaving);
-        } else {
-            const auto flight = powered_flyby(incoming, leaving, encounters[k].mu);
-            if (!flight) {
-                return std::unexpected(flight.error());
+        return e.ephemeris(e.time).transform([&](const auto& body) { bodies.push_back(body); });
+    }).and_then([&]() -> Result<Tour> {
+        Tour out;
+        Vec3 incoming{};
+        std::size_t k = 0;
+        return try_repeat([&] { return k + 1 < n; }, [&]() -> Result<void> {
+            const std::size_t next = k + 1;
+            return lambert(bodies[k].r, bodies[next].r, encounters[next].time - encounters[k].time,
+                                     central_mu, 0, false).and_then([&](const auto& leg) -> Result<void> {
+                const Vec3 leaving = combine(1.0, leg.front().v1, -1.0, bodies[k].v);
+                const auto branch = [&]() -> Result<void> {
+                    if (k == 0) {
+                        out.departure_v_infinity = norm(leaving);
+                    } else {
+                        return powered_flyby(incoming, leaving, encounters[k].mu).transform([&](const auto& flight) { out.flybys.push_back(flight); });
+                    }
+                    return {};
+                };
+                return branch().transform([&] {
+                    incoming = combine(1.0, leg.front().v2, -1.0, bodies[next].v);
+                    ++k;
+                });
+            });
+        }).and_then([&]() -> Result<Tour> {
+            out.arrival_v_infinity = norm(incoming);
+            if (!finite(out.departure_v_infinity) || !finite(out.arrival_v_infinity)) {
+                return make_error<Tour>(MathError::overflow);
             }
-            out.flybys.push_back(*flight);
-        }
-        incoming = combine(1.0, leg->front().v2, -1.0, bodies[next].v);
-    }
-    out.arrival_v_infinity = norm(incoming);
-    if (!finite(out.departure_v_infinity) || !finite(out.arrival_v_infinity)) {
-        return make_error<Tour>(MathError::overflow);
-    }
-    return out;
+            return std::move(out);
+        });
+    });
 }
 
 auto clohessy_wiltshire(double n, double t) -> Result<Matrix6> {
@@ -538,38 +526,36 @@ auto clohessy_wiltshire(double n, double t) -> Result<Matrix6> {
 }
 
 auto relative_transition(const State& chief, double t, double mu) -> Result<Matrix6> {
-    const auto moved = propagate_with_transition(chief, t, mu);
-    if (!moved) {
-        return make_error<Matrix6>(moved.error());
-    }
-    const State& end = moved->state;
-    const Matrix3 start_frame = local_frame(chief);
-    const Matrix3 end_frame = local_frame(end);
-    // The frame turns about its z axis at h / r^2.
-    const auto turn = [](const State& s) { return norm(cross(s.r, s.v)) / norm(s.r) / norm(s.r); };
-    const double w0 = turn(chief);
-    const double w1 = turn(end);
-    Matrix6 into{};  // local to inertial at the start
-    Matrix6 back{};  // inertial to local at the end
-    for (std::size_t i = 0; i < 3; ++i) {
-        const double x0 = start_frame[0].at(i);
-        const double y0 = start_frame[1].at(i);
-        for (std::size_t j = 0; j < 3; ++j) {
-            into.at(i).at(j) = start_frame.at(j).at(i);
-            into.at(3 + i).at(3 + j) = start_frame.at(j).at(i);
-            back.at(i).at(j) = end_frame.at(i).at(j);
-            back.at(3 + i).at(3 + j) = end_frame.at(i).at(j);
+    return propagate_with_transition(chief, t, mu).and_then([&](const auto& moved) -> Result<Matrix6> {
+        const State& end = moved.state;
+        const Matrix3 start_frame = local_frame(chief);
+        const Matrix3 end_frame = local_frame(end);
+        // The frame turns about its z axis at h / r^2.
+        const auto turn = [](const State& s) { return norm(cross(s.r, s.v)) / norm(s.r) / norm(s.r); };
+        const double w0 = turn(chief);
+        const double w1 = turn(end);
+        Matrix6 into{};  // local to inertial at the start
+        Matrix6 back{};  // inertial to local at the end
+        for (std::size_t i = 0; i < 3; ++i) {
+            const double x0 = start_frame[0].at(i);
+            const double y0 = start_frame[1].at(i);
+            for (std::size_t j = 0; j < 3; ++j) {
+                into.at(i).at(j) = start_frame.at(j).at(i);
+                into.at(3 + i).at(3 + j) = start_frame.at(j).at(i);
+                back.at(i).at(j) = end_frame.at(i).at(j);
+                back.at(3 + i).at(3 + j) = end_frame.at(i).at(j);
+            }
+            into.at(3 + i).at(0) = w0 * y0;
+            into.at(3 + i).at(1) = -w0 * x0;
+            back.at(3).at(i) = w1 * end_frame[1].at(i);
+            back.at(4).at(i) = -w1 * end_frame[0].at(i);
         }
-        into.at(3 + i).at(0) = w0 * y0;
-        into.at(3 + i).at(1) = -w0 * x0;
-        back.at(3).at(i) = w1 * end_frame[1].at(i);
-        back.at(4).at(i) = -w1 * end_frame[0].at(i);
-    }
-    const Matrix6 out = multiply(back, multiply(moved->transition, into));
-    if (!finite_matrix(out)) {
-        return make_error<Matrix6>(MathError::overflow);
-    }
-    return out;
+        const Matrix6 out = multiply(back, multiply(moved.transition, into));
+        if (!finite_matrix(out)) {
+            return make_error<Matrix6>(MathError::overflow);
+        }
+        return out;
+    });
 }
 
 auto sub_point(const Vec3& r, double rotation) -> Result<SubPoint> {
@@ -692,15 +678,13 @@ auto j2_secular_rates(double a, double e, double i, double mu, double j2, double
     if (!finite(i)) {
         return make_error<SecularRates>(MathError::domain_error);
     }
-    const auto o = oblate(a, e, mu, j2, body_radius);
-    if (!o) {
-        return make_error<SecularRates>(o.error());
-    }
-    const SecularRates out = rates_of(*o, i);
-    if (!finite(out.raan) || !finite(out.argp) || !finite(out.mean_anomaly)) {
-        return make_error<SecularRates>(MathError::overflow);
-    }
-    return out;
+    return oblate(a, e, mu, j2, body_radius).and_then([&](const auto& o) -> Result<SecularRates> {
+        const SecularRates out = rates_of(o, i);
+        if (!finite(out.raan) || !finite(out.argp) || !finite(out.mean_anomaly)) {
+            return make_error<SecularRates>(MathError::overflow);
+        }
+        return out;
+    });
 }
 
 auto sun_synchronous_inclination(double a, double e, double node_rate, double mu, double j2,
@@ -708,15 +692,13 @@ auto sun_synchronous_inclination(double a, double e, double node_rate, double mu
     if (!finite(node_rate) || j2 == 0.0) {
         return make_error<double>(MathError::domain_error);
     }
-    const auto o = oblate(a, e, mu, j2, body_radius);
-    if (!o) {
-        return make_error<double>(o.error());
-    }
-    const double cosine = -node_rate / (1.5 * o->n * o->factor);
-    if (!(std::abs(cosine) <= 1.0)) {
-        return make_error<double>(MathError::domain_error);
-    }
-    return std::acos(cosine);
+    return oblate(a, e, mu, j2, body_radius).and_then([&](const auto& o) -> Result<double> {
+        const double cosine = -node_rate / (1.5 * o.n * o.factor);
+        if (!(std::abs(cosine) <= 1.0)) {
+            return make_error<double>(MathError::domain_error);
+        }
+        return std::acos(cosine);
+    });
 }
 
 auto repeat_ground_track(int revolutions, int days, double e, double i, double rotation_rate,

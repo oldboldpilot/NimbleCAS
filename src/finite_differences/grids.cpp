@@ -164,14 +164,14 @@ auto solve_heat_grid(const PlaneGrid& grid, const PlaneProblem& problem, const P
     }
     Vector u = p.sample(initial);
     Vector border = p.sample(problem.boundary, 0);
-    for (std::size_t k = 1; k <= steps; ++k) {
+    return try_find_first(std::views::iota(1UZ, std::max<std::size_t>(1, steps + 1)), [&](std::size_t k) -> Result<std::optional<Vector>> {
         const double now = moment(end, steps, k);
         const Vector source = p.sample(problem.source, (moment(end, steps, k - 1) + now) / 2);
         const Vector next = p.sample(problem.boundary, now);
         Vector middle(u.size(), 0.0);
         // (1 - a dx^2) middle = (1 + b dy^2) u + dt/2 f. At the two sides the values that this and the second half step
         // imply together: (1 + b dy^2) g / 2 before and (1 - b dy^2) g / 2 after.
-        for (std::size_t j = 1; j < p.ny; ++j) {
+        return try_for_each(std::views::iota(1UZ, std::max<std::size_t>(1, p.ny)), [&](std::size_t j) -> Result<void> {
             for (const std::size_t i : {0UZ, p.nx}) {
                 middle[p.node(i, j)] = (border[p.node(i, j)] + next[p.node(i, j)] + b * (p.second_y(border, i, j) - p.second_y(next, i, j))) / 2;
             }
@@ -181,37 +181,40 @@ auto solve_heat_grid(const PlaneGrid& grid, const PlaneProblem& problem, const P
             }
             load.front() += a * middle[p.node(0, j)];
             load.back() += a * middle[p.node(p.nx, j)];
-            const auto line = along_x->solve(load);
-            if (!line) {
-                return line;
-            }
-            for (std::size_t i = 1; const double v : *line) {
-                middle[p.node(i++, j)] = v;
-            }
+            return along_x->solve(load).transform([&](const auto& line) {
+                for (std::size_t i = 1; const double v : line) {
+                    middle[p.node(i++, j)] = v;
+                }
+            });
+        }).and_then([&]() -> Result<std::optional<Vector>> {
+            // (1 - b dy^2) u = (1 + a dx^2) middle + dt/2 f.
+            u = next;
+            return try_for_each(std::views::iota(1UZ, std::max<std::size_t>(1, p.nx)), [&](std::size_t i) -> Result<void> {
+                Vector load;
+                for (std::size_t j = 1; j < p.ny; ++j) {
+                    load.push_back(middle[p.node(i, j)] + a * p.second_x(middle, i, j) + half * source[p.node(i, j)]);
+                }
+                load.front() += b * next[p.node(i, 0)];
+                load.back() += b * next[p.node(i, p.ny)];
+                return along_y->solve(load).transform([&](const auto& line) {
+                    for (std::size_t j = 1; const double v : line) {
+                        u[p.node(i, j++)] = v;
+                    }
+                });
+            }).and_then([&]() -> Result<std::optional<Vector>> {
+                border = next;
+                if (!finite(u)) {
+                    return domain<Vector>();
+                }
+                return {};
+            });
+        });
+    }).and_then([&](auto decided) -> Result<Vector> {
+        if (decided) {
+            return *std::move(decided);
         }
-        // (1 - b dy^2) u = (1 + a dx^2) middle + dt/2 f.
-        u = next;
-        for (std::size_t i = 1; i < p.nx; ++i) {
-            Vector load;
-            for (std::size_t j = 1; j < p.ny; ++j) {
-                load.push_back(middle[p.node(i, j)] + a * p.second_x(middle, i, j) + half * source[p.node(i, j)]);
-            }
-            load.front() += b * next[p.node(i, 0)];
-            load.back() += b * next[p.node(i, p.ny)];
-            const auto line = along_y->solve(load);
-            if (!line) {
-                return line;
-            }
-            for (std::size_t j = 1; const double v : *line) {
-                u[p.node(i, j++)] = v;
-            }
-        }
-        border = next;
-        if (!finite(u)) {
-            return domain<Vector>();
-        }
-    }
-    return u;
+        return std::move(u);
+    });
 }
 
 auto solve_wave_grid(const PlaneGrid& grid, const PlaneProblem& problem, const PlaneFunction& displacement, const PlaneFunction& velocity, double end, std::size_t steps)
@@ -339,18 +342,19 @@ auto solve_reaction_diffusion(const PlaneGrid& grid, std::span<const double> dif
         }
         return std::ranges::all_of(u, [](const Vector& field) { return finite(field); });
     };
-    for (std::size_t k = 0; k < steps; ++k) {
-        if (const auto done = diffuse(initial); !done) {
-            return make_error<Out>(done.error());
+    return try_find_first(std::views::iota(0UZ, steps), [&](std::size_t k) -> Result<std::optional<Out>> {
+        return diffuse(initial).and_then([&]() -> Result<std::optional<Out>> {
+            if (!react(initial)) {
+                return domain<Out>();
+            }
+            return diffuse(initial).and_then([&]() -> Result<std::optional<Out>> { return {}; });
+        });
+    }).and_then([&](auto decided) -> Result<Out> {
+        if (decided) {
+            return *std::move(decided);
         }
-        if (!react(initial)) {
-            return domain<Out>();
-        }
-        if (const auto done = diffuse(initial); !done) {
-            return make_error<Out>(done.error());
-        }
-    }
-    return initial;
+        return initial;
+    });
 }
 
 }  // namespace nimblecas

@@ -78,26 +78,27 @@ constexpr std::uint64_t kRandomRounds = 40;
 [[nodiscard]] auto miller_rabin_round(const BigInt& n, const BigInt& n_minus_1,
                                       const BigInt& d, std::uint64_t s, const BigInt& a)
     -> Result<bool> {
-    auto xr = a.modpow(d, n);
-    if (!xr) {
-        return make_error<bool>(xr.error());
-    }
-    BigInt x = std::move(*xr);
-    const BigInt one = bi_u64(1);
-    if (x == one || x == n_minus_1) {
-        return true;
-    }
-    for (std::uint64_t i = 1; i < s; ++i) {
-        auto sq = x.multiply(x).mod(n);
-        if (!sq) {
-            return make_error<bool>(sq.error());
-        }
-        x = std::move(*sq);
-        if (x == n_minus_1) {
+    return a.modpow(d, n).and_then([&](auto xr) -> Result<bool> {
+        BigInt x = std::move(xr);
+        const BigInt one = bi_u64(1);
+        if (x == one || x == n_minus_1) {
             return true;
         }
-    }
-    return false;  // `a` is a witness: n is composite
+        return try_find_first(std::views::iota(std::uint64_t{1}, std::max<std::uint64_t>(1, s)), [&](std::uint64_t i) -> Result<std::optional<bool>> {
+            return x.multiply(x).mod(n).and_then([&](auto sq) -> Result<std::optional<bool>> {
+                x = std::move(sq);
+                if (x == n_minus_1) {
+                    return true;
+                }
+                return {};
+            });
+        }).and_then([&](auto decided) -> Result<bool> {
+            if (decided) {
+                return *std::move(decided);
+            }
+            return false;  // `a` is a witness: n is composite
+        });
+    });
 }
 
 }  // namespace
@@ -192,42 +193,48 @@ auto is_probable_prime(const BigInt& n, std::uint64_t seed) -> Result<bool> {
 
     // Deterministic base screen. Bases >= n are skipped (only possible for tiny n, which the
     // small-case handling above has already resolved for the true primes).
-    for (const std::uint64_t base : kDeterministicBases) {
+    return try_find_first(kDeterministicBases, [&](const std::uint64_t base) -> Result<std::optional<bool>> {
         const BigInt a = bi_u64(base);
         if (!(a < n)) {
-            continue;
+            return {};
         }
-        auto passed = miller_rabin_round(n, n_minus_1, d, s, a);
-        if (!passed) {
-            return make_error<bool>(passed.error());
+        return miller_rabin_round(n, n_minus_1, d, s, a).and_then([&](const auto& passed) -> Result<std::optional<bool>> {
+            if (!passed) {
+                return false;  // certain composite
+            }
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<bool> {
+        if (decided) {
+            return *std::move(decided);
         }
-        if (!*passed) {
-            return false;  // certain composite
-        }
-    }
 
-    // Below the proven bound the deterministic screen is exact — accept now.
-    if (n < deterministic_bound()) {
-        return true;
-    }
+        // Below the proven bound the deterministic screen is exact — accept now.
+        if (n < deterministic_bound()) {
+            return true;
+        }
 
-    // Above the bound, reinforce with random-base rounds. Witnesses are drawn uniformly-ish
-    // from [2, n-2]: build a big random value and reduce it modulo (n-3), then add 2.
-    Rng rng = Rng::seeded(seed);
-    const BigInt range = n.subtract(three);  // n >= 5 and odd here, so range >= 2
-    const std::size_t words = n.to_string().size() / 19 + 2;  // enough entropy to cover n
-    for (std::uint64_t round = 0; round < kRandomRounds; ++round) {
-        const BigInt r = random_bigint(rng, words);
-        const BigInt a = mod_floor(r, range).add(two);  // in [2, n-2]
-        auto passed = miller_rabin_round(n, n_minus_1, d, s, a);
-        if (!passed) {
-            return make_error<bool>(passed.error());
-        }
-        if (!*passed) {
-            return false;
-        }
-    }
-    return true;  // probable prime (error <= 4^-kRandomRounds)
+        // Above the bound, reinforce with random-base rounds. Witnesses are drawn uniformly-ish
+        // from [2, n-2]: build a big random value and reduce it modulo (n-3), then add 2.
+        Rng rng = Rng::seeded(seed);
+        const BigInt range = n.subtract(three);  // n >= 5 and odd here, so range >= 2
+        const std::size_t words = n.to_string().size() / 19 + 2;  // enough entropy to cover n
+        return try_find_first(std::views::iota(std::uint64_t{0}, std::max<std::uint64_t>(0, kRandomRounds)), [&](std::uint64_t round) -> Result<std::optional<bool>> {
+            const BigInt r = random_bigint(rng, words);
+            const BigInt a = mod_floor(r, range).add(two);  // in [2, n-2]
+            return miller_rabin_round(n, n_minus_1, d, s, a).and_then([&](const auto& passed) -> Result<std::optional<bool>> {
+                if (!passed) {
+                    return false;
+                }
+                return {};
+            });
+        }).and_then([&](auto settled) -> Result<bool> {
+            if (settled) {
+                return *std::move(settled);
+            }
+            return true;  // probable prime (error <= 4^-kRandomRounds)
+        });
+    });
 }
 
 auto next_prime(const BigInt& n, std::uint64_t seed) -> Result<BigInt> {
@@ -240,16 +247,17 @@ auto next_prime(const BigInt& n, std::uint64_t seed) -> Result<BigInt> {
     if (is_even(cand)) {
         cand = cand.add(bi_u64(1));  // step to the next odd
     }
-    while (true) {
-        auto prime = is_probable_prime(cand, seed);
-        if (!prime) {
-            return make_error<BigInt>(prime.error());
-        }
-        if (*prime) {
-            return cand;
-        }
-        cand = cand.add(two);  // only odd candidates need testing
-    }
+    std::optional<Result<BigInt>> decided;
+    return try_repeat([&] { return !decided; }, [&]() -> Result<void> {
+        return is_probable_prime(cand, seed).and_then([&](const auto& prime) -> Result<void> {
+            if (prime) {
+                decided = cand;
+                return {};
+            }
+            cand = cand.add(two);  // only odd candidates need testing
+            return {};
+        });
+    }).and_then([&]() -> Result<BigInt> { return *std::move(decided); });
 }
 
 // --- Chinese Remainder Theorem ----------------------------------------------
@@ -279,21 +287,19 @@ auto crt(const std::vector<BigInt>& residues, const std::vector<BigInt>& moduli)
     // congruences processed so far, where M is their product.
     BigInt x = mod_floor(residues[0], moduli[0]);
     BigInt M = moduli[0];
-    for (std::size_t i = 1; i < moduli.size(); ++i) {
+    return try_for_each(std::views::iota(1UZ, std::max<std::size_t>(1, moduli.size())), [&](std::size_t i) -> Result<void> {
         const BigInt& mi = moduli[i];
         // Solve x' ≡ x (mod M) and x' ≡ residues[i] (mod mi) as x' = x + M * k, where
         // k = (residues[i] - x) * (M^{-1} mod mi)  (mod mi). Coprimality guarantees M^{-1}.
         const BigInt M_red = mod_floor(M, mi);
-        auto inv = mod_inverse(M_red, mi);
-        if (!inv) {
-            return make_error<BigInt>(inv.error());  // unreachable given pairwise coprimality
-        }
-        const BigInt diff = mod_floor(residues[i].subtract(x), mi);
-        const BigInt k = mod_floor(diff.multiply(*inv), mi);
-        x = x.add(M.multiply(k));  // stays in [0, M*mi) by construction
-        M = M.multiply(mi);
-    }
-    return x;
+        // unreachable given pairwise coprimality
+        return mod_inverse(M_red, mi).transform([&](const auto& inv) {
+            const BigInt diff = mod_floor(residues[i].subtract(x), mi);
+            const BigInt k = mod_floor(diff.multiply(inv), mi);
+            x = x.add(M.multiply(k));  // stays in [0, M*mi) by construction
+            M = M.multiply(mi);
+        });
+    }).and_then([&]() -> Result<BigInt> { return std::move(x); });
 }
 
 // --- Jacobi symbol ----------------------------------------------------------
@@ -365,44 +371,38 @@ auto rsa_generate(std::uint64_t bits, std::uint64_t seed) -> Result<RsaKey> {
 
     Rng prng = rng.split(1);
     Rng qrng = rng.split(2);
-    auto p_res = random_prime(prng, pbits, seed ^ 0x50ULL);
-    if (!p_res) {
-        return make_error<RsaKey>(p_res.error());
-    }
-    const BigInt& p = *p_res;
+    return random_prime(prng, pbits, seed ^ 0x50ULL).and_then([&](const auto& p_res) -> Result<RsaKey> {
+        const BigInt& p = p_res;
 
-    // Draw q, resampling in the (tiny-probability) event it collides with p.
-    BigInt q;
-    while (true) {
-        auto q_res = random_prime(qrng, qbits, seed ^ 0x51ULL);
-        if (!q_res) {
-            return make_error<RsaKey>(q_res.error());
-        }
-        if (*q_res != p) {
-            q = *q_res;
-            break;
-        }
-    }
+        // Draw q, resampling in the (tiny-probability) event it collides with p.
+        BigInt q;
+        bool done = false;
+        return try_repeat([&] { return !done; }, [&]() -> Result<void> {
+            return random_prime(qrng, qbits, seed ^ 0x51ULL).and_then([&](const auto& q_res) -> Result<void> {
+                if (q_res != p) {
+                    q = q_res;
+                    done = true;
+                    return {};
+                }
+                return {};
+            });
+        }).and_then([&]() -> Result<RsaKey> {
 
-    const BigInt one = bi_u64(1);
-    const BigInt n = p.multiply(q);
-    const BigInt phi = p.subtract(one).multiply(q.subtract(one));  // (p-1)(q-1)
+            const BigInt one = bi_u64(1);
+            const BigInt n = p.multiply(q);
+            const BigInt phi = p.subtract(one).multiply(q.subtract(one));  // (p-1)(q-1)
 
-    // Choose a public exponent coprime to phi, starting at the customary 65537 and, if
-    // that shares a factor, walking up through the primes until one is coprime.
-    BigInt e = bi_u64(65537);
-    while (BigInt::gcd(e, phi) != one) {
-        auto ne = next_prime(e, seed);
-        if (!ne) {
-            return make_error<RsaKey>(ne.error());
-        }
-        e = *ne;
-    }
-    auto d = mod_inverse(e, phi);
-    if (!d) {
-        return make_error<RsaKey>(d.error());  // unreachable: e is coprime to phi
-    }
-    return RsaKey{n, e, *d};
+            // Choose a public exponent coprime to phi, starting at the customary 65537 and, if
+            // that shares a factor, walking up through the primes until one is coprime.
+            BigInt e = bi_u64(65537);
+            return try_repeat([&] { return BigInt::gcd(e, phi) != one; }, [&]() -> Result<void> {
+                return next_prime(e, seed).transform(assign_to(e));
+            }).and_then([&] {
+                // unreachable: e is coprime to phi
+                return mod_inverse(e, phi);
+            }).and_then([&](const auto& d) -> Result<RsaKey> { return RsaKey{n, e, d}; });
+        });
+    });
 }
 
 auto rsa_encrypt(const BigInt& message, const BigInt& e, const BigInt& n) -> Result<BigInt> {

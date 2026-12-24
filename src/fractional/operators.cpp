@@ -282,30 +282,26 @@ auto solve_fractional_ivp(const std::function<double(double, double)>& rhs,
         problem.steps % 2 != 0 || problem.steps > kMaxIvpSteps || !(problem.tolerance > 0.0)) {
         return make_error<Out>(MathError::domain_error);
     }
-    auto fine = adams(rhs, problem, problem.steps);
-    if (!fine) {
-        return make_error<Out>(fine.error());
-    }
-    const auto coarse = adams(rhs, problem, problem.steps / 2);
-    if (!coarse) {
-        return make_error<Out>(coarse.error());
-    }
-    Out out;
-    double largest = 0.0;
-    for (auto&& [value, k] : std::views::zip(*fine, std::views::iota(std::size_t{0}))) {
-        largest = std::max(largest, std::abs(value));
-        out.times.push_back(k == problem.steps ? problem.t_end
-                                               : problem.t_end * static_cast<double>(k) /
-                                                     static_cast<double>(problem.steps));
-    }
-    for (auto&& [half, full] : std::views::zip(*coarse, *fine | std::views::stride(2))) {
-        out.error_estimate = std::max(out.error_estimate, std::abs(half - full));
-    }
-    if (!(out.error_estimate <= problem.tolerance * (1.0 + largest))) {
-        return make_error<Out>(MathError::not_converged);
-    }
-    out.values = std::move(*fine);
-    return out;
+    return adams(rhs, problem, problem.steps).and_then([&](auto fine) -> Result<Out> {
+        return adams(rhs, problem, problem.steps / 2).and_then([&](auto coarse) -> Result<Out> {
+            Out out;
+            double largest = 0.0;
+            for (auto&& [value, k] : std::views::zip(fine, std::views::iota(std::size_t{0}))) {
+                largest = std::max(largest, std::abs(value));
+                out.times.push_back(k == problem.steps ? problem.t_end
+                                                       : problem.t_end * static_cast<double>(k) /
+                                                             static_cast<double>(problem.steps));
+            }
+            for (auto&& [half, full] : std::views::zip(coarse, fine | std::views::stride(2))) {
+                out.error_estimate = std::max(out.error_estimate, std::abs(half - full));
+            }
+            if (!(out.error_estimate <= problem.tolerance * (1.0 + largest))) {
+                return make_error<Out>(MathError::not_converged);
+            }
+            out.values = std::move(fine);
+            return std::move(out);
+        });
+    });
 }
 
 auto linear_series(const LinearFractionalIvp& problem, std::size_t terms) -> Result<PowerSum> {
@@ -322,39 +318,23 @@ auto linear_series(const LinearFractionalIvp& problem, std::size_t terms) -> Res
     PowerSum sum;
     Rational lambda_k = one;
     Rational at = Rational{};  // alpha k
-    for (std::size_t k = 0; k < terms; ++k) {
+    return try_for_each(std::views::iota(0UZ, terms), [&](std::size_t k) -> Result<void> {
         const auto next = at.add(problem.alpha);
         const auto plus_one = at.add(one);
         if (!next || !plus_one) {
-            return make_error<PowerSum>(MathError::overflow);
+            return make_error<void>(MathError::overflow);
         }
-        for (const auto& [start, exponent] :
-             {std::pair{problem.y0, at}, std::pair{problem.y1, *plus_one},
-              std::pair{problem.forcing, *next}}) {
-            const auto c = start.multiply(lambda_k);
-            if (!c) {
-                return make_error<PowerSum>(c.error());
-            }
-            const auto term = power(*c, exponent);
-            if (!term) {
-                return term;
-            }
-            auto added = sum.add(*term);
-            if (!added) {
-                return added;
-            }
-            sum = std::move(*added);
-        }
-        if (k + 1 < terms) {
-            const auto product = lambda_k.multiply(problem.lambda);
-            if (!product) {
-                return make_error<PowerSum>(product.error());
-            }
-            lambda_k = *product;
-            at = *next;
-        }
-    }
-    return sum;
+        return try_for_each(std::array{std::pair{problem.y0, at}, std::pair{problem.y1, *plus_one},
+              std::pair{problem.forcing, *next}}, [&](const auto& entry) -> Result<void> {
+            const auto& [start, exponent] = entry;
+            return start.multiply(lambda_k).and_then([&](const auto& c) { return power(c, exponent); }).and_then([&](const auto& term) { return sum.add(term); }).transform(assign_to(sum));
+        }).and_then([&]() -> Result<void> {
+            return k + 1 < terms ? lambda_k.multiply(problem.lambda).transform([&](const auto& product) {
+                    lambda_k = product;
+                    at = *next;
+                }) : Result<void>{};
+        });
+    }).and_then([&]() -> Result<PowerSum> { return std::move(sum); });
 }
 
 auto linear_solution(const LinearFractionalIvp& problem, double t) -> Result<double> {
@@ -373,23 +353,22 @@ auto linear_solution(const LinearFractionalIvp& problem, double t) -> Result<dou
     };
     double value = 0.0;
     double error = 0.0;
-    for (const Part part : {Part{to_double(problem.y0), 1.0},
+    return try_for_each(std::array{Part{to_double(problem.y0), 1.0},
                             Part{to_double(problem.y1) * t, 2.0},
-                            Part{to_double(problem.forcing) * power, alpha + 1.0}}) {
+                            Part{to_double(problem.forcing) * power, alpha + 1.0}}, [&](const Part part) -> Result<void> {
         if (part.factor == 0.0) {
-            continue;
+            return {};
         }
-        const auto e = mittag_leffler_estimate({.alpha = alpha, .beta = part.beta}, z);
-        if (!e) {
-            return make_error<double>(e.error());
+        return mittag_leffler_estimate({.alpha = alpha, .beta = part.beta}, z).transform([&](const auto& e) {
+            value += part.factor * e.value;
+            error += std::abs(part.factor) * e.error;
+        });
+    }).and_then([&]() -> Result<double> {
+        if (error > 1e-9 * std::abs(value)) {
+            return make_error<double>(MathError::not_converged);
         }
-        value += part.factor * e->value;
-        error += std::abs(part.factor) * e->error;
-    }
-    if (error > 1e-9 * std::abs(value)) {
-        return make_error<double>(MathError::not_converged);
-    }
-    return finite_result(value);
+        return finite_result(value);
+    });
 }
 
 }  // namespace nimblecas

@@ -68,28 +68,23 @@ auto dealiased_product(std::span<const ComplexDouble> u, std::span<const Complex
         }
         return out;
     };
-    auto a = to_values(spread(u));
-    const auto b = to_values(spread(v));
-    if (!a || !b) {
-        return make_error<ComplexVector>(a ? b.error() : a.error());
-    }
-    for (auto&& [x, y] : std::views::zip(*a, *b)) {
-        x *= y;
-    }
-    const auto c = to_modes(*a);
-    if (!c) {
-        return c;
-    }
-    ComplexVector out(n);
-    for (std::size_t k = 0; k < n; ++k) {
-        const std::ptrdiff_t w = wavenumber(k, n);
-        if (rule == Dealias::none) {
-            out[k] = (*c)[k];
-        } else if (std::abs(w) <= kept) {
-            out[k] = c->at(static_cast<std::size_t>(w < 0 ? w + static_cast<std::ptrdiff_t>(grid) : w));
+    return zip_results(to_values(spread(u)), to_values(spread(v))).and_then(unpacked([&](auto a, auto b) -> Result<ComplexVector> {
+        for (auto&& [x, y] : std::views::zip(a, b)) {
+            x *= y;
         }
-    }
-    return finite_all(out) ? Result<ComplexVector>{std::move(out)} : make_error<ComplexVector>(MathError::overflow);
+        return to_modes(a).and_then([&](const auto& c) -> Result<ComplexVector> {
+            ComplexVector out(n);
+            for (std::size_t k = 0; k < n; ++k) {
+                const std::ptrdiff_t w = wavenumber(k, n);
+                if (rule == Dealias::none) {
+                    out[k] = c[k];
+                } else if (std::abs(w) <= kept) {
+                    out[k] = c.at(static_cast<std::size_t>(w < 0 ? w + static_cast<std::ptrdiff_t>(grid) : w));
+                }
+            }
+            return finite_all(out) ? Result<ComplexVector>{std::move(out)} : make_error<ComplexVector>(MathError::overflow);
+        });
+    }));
 }
 
 auto phi_functions(ComplexDouble z) -> Result<std::array<ComplexDouble, 3>> {
@@ -249,110 +244,101 @@ auto helmholtz_box(std::size_t dimension, std::size_t n, double sigma,
         !std::isfinite(sigma) || !f) {
         return make_error<BoxSolution>(MathError::domain_error);
     }
-    const auto rule = jacobi_rule(n, -0.5, -0.5, NodeType::lobatto);
-    if (!rule) {
-        return make_error<BoxSolution>(rule.error());
-    }
-    const auto d2 = differentiation_matrix(rule->nodes, 2);
-    if (!d2) {
-        return make_error<BoxSolution>(d2.error());
-    }
-    const std::size_t inner = n - 2;
-    DenseMatrix a(inner, inner);
-    for (std::size_t i = 0; i < inner; ++i) {
-        for (std::size_t j = 0; j < inner; ++j) {
-            a(i, j) = -d2->operator()(i + 1, j + 1);
-        }
-    }
-    const auto eigen = general_eigen(a);
-    if (!eigen) {
-        return make_error<BoxSolution>(eigen.error());
-    }
-    DenseMatrix v(inner, inner);
-    ComplexVector lambda;
-    for (std::size_t j = 0; j < inner; ++j) {
-        lambda.push_back(eigen->pairs[j].value);
-        for (std::size_t i = 0; i < inner; ++i) {
-            v(i, j) = eigen->pairs[j].vector[i];
-        }
-    }
-    const auto factored = dense_problem(v);
-    if (!factored) {
-        return make_error<BoxSolution>(factored.error());
-    }
-    DenseMatrix inverse(inner, inner);
-    for (std::size_t j = 0; j < inner; ++j) {
-        ComplexVector unit(inner);
-        unit[j] = 1.0;
-        const auto column = factored->solve(0.0, unit);
-        if (!column) {
-            return make_error<BoxSolution>(column.error());
-        }
-        for (std::size_t i = 0; i < inner; ++i) {
-            inverse(i, j) = (*column)[i];
-        }
-    }
-    const std::vector<std::size_t> shape(dimension, inner);
-    const std::size_t count = dimension == 2 ? inner * inner : inner * inner * inner;
-    // The position of each index along each axis.
-    const auto indices = [dimension](std::size_t flat, std::size_t side) {
-        std::array<std::size_t, 3> at{};
-        for (std::size_t d = dimension; d-- > 0;) {
-            at.at(d) = flat % side;
-            flat /= side;
-        }
-        return at;
-    };
-    ComplexVector values(count);
-    std::vector<double> point(dimension);
-    for (std::size_t q = 0; q < count; ++q) {
-        const auto at = indices(q, inner);
-        for (std::size_t d = 0; d < dimension; ++d) {
-            point[d] = rule->nodes.at(at.at(d) + 1);
-        }
-        values[q] = f(point);
-    }
-    if (!finite_all(values)) {
-        return make_error<BoxSolution>(MathError::domain_error);
-    }
-    const auto along_all = [&](const DenseMatrix& m) -> bool {
-        for (std::size_t axis = 0; axis < dimension; ++axis) {
-            auto next = apply_along_axis(m, values, shape, axis);
-            if (!next) {
-                return false;
+    return jacobi_rule(n, -0.5, -0.5, NodeType::lobatto).and_then([&](const auto& rule) -> Result<BoxSolution> {
+        return differentiation_matrix(rule.nodes, 2).and_then([&](const auto& d2) -> Result<BoxSolution> {
+            const std::size_t inner = n - 2;
+            DenseMatrix a(inner, inner);
+            for (std::size_t i = 0; i < inner; ++i) {
+                for (std::size_t j = 0; j < inner; ++j) {
+                    a(i, j) = -d2(i + 1, j + 1);
+                }
             }
-            values = std::move(*next);
-        }
-        return true;
-    };
-    if (!along_all(inverse)) {
-        return make_error<BoxSolution>(MathError::overflow);
-    }
-    const double size = std::abs(lambda.front());
-    for (std::size_t q = 0; q < count; ++q) {
-        const auto at = indices(q, inner);
-        ComplexDouble sum = sigma;
-        for (std::size_t d = 0; d < dimension; ++d) {
-            sum += lambda.at(at.at(d));
-        }
-        if (std::abs(sum) <= 1e-12 * size) {
-            return make_error<BoxSolution>(MathError::division_by_zero);
-        }
-        values[q] /= sum;
-    }
-    if (!along_all(v)) {
-        return make_error<BoxSolution>(MathError::overflow);
-    }
-    BoxSolution out{.nodes = rule->nodes, .values = std::vector<double>(dimension == 2 ? n * n : n * n * n, 0.0)};
-    for (std::size_t q = 0; q < count; ++q) {
-        const auto at = indices(q, inner);
-        std::size_t flat = 0;
-        for (std::size_t d = 0; d < dimension; ++d) {
-            flat = flat * n + at.at(d) + 1;
-        }
-        out.values.at(flat) = values[q].real();
-    }
-    return out;
+            return general_eigen(a).and_then([&](const auto& eigen) -> Result<BoxSolution> {
+                DenseMatrix v(inner, inner);
+                ComplexVector lambda;
+                for (std::size_t j = 0; j < inner; ++j) {
+                    lambda.push_back(eigen.pairs[j].value);
+                    for (std::size_t i = 0; i < inner; ++i) {
+                        v(i, j) = eigen.pairs[j].vector[i];
+                    }
+                }
+                return dense_problem(v).and_then([&](const auto& factored) -> Result<BoxSolution> {
+                    DenseMatrix inverse(inner, inner);
+                    return try_for_each(std::views::iota(0UZ, inner), [&](std::size_t j) -> Result<void> {
+                        ComplexVector unit(inner);
+                        unit[j] = 1.0;
+                        return factored.solve(0.0, unit).transform([&](const auto& column) {
+                            for (std::size_t i = 0; i < inner; ++i) {
+                                inverse(i, j) = column[i];
+                            }
+                        });
+                    }).and_then([&]() -> Result<BoxSolution> {
+                        const std::vector<std::size_t> shape(dimension, inner);
+                        const std::size_t count = dimension == 2 ? inner * inner : inner * inner * inner;
+                        // The position of each index along each axis.
+                        const auto indices = [dimension](std::size_t flat, std::size_t side) {
+                            std::array<std::size_t, 3> at{};
+                            for (std::size_t d = dimension; d-- > 0;) {
+                                at.at(d) = flat % side;
+                                flat /= side;
+                            }
+                            return at;
+                        };
+                        ComplexVector values(count);
+                        std::vector<double> point(dimension);
+                        for (std::size_t q = 0; q < count; ++q) {
+                            const auto at = indices(q, inner);
+                            for (std::size_t d = 0; d < dimension; ++d) {
+                                point[d] = rule.nodes.at(at.at(d) + 1);
+                            }
+                            values[q] = f(point);
+                        }
+                        if (!finite_all(values)) {
+                            return make_error<BoxSolution>(MathError::domain_error);
+                        }
+                        const auto along_all = [&](const DenseMatrix& m) -> bool {
+                            for (std::size_t axis = 0; axis < dimension; ++axis) {
+                                auto next = apply_along_axis(m, values, shape, axis);
+                                if (!next) {
+                                    return false;
+                                }
+                                values = std::move(*next);
+                            }
+                            return true;
+                        };
+                        if (!along_all(inverse)) {
+                            return make_error<BoxSolution>(MathError::overflow);
+                        }
+                        const double size = std::abs(lambda.front());
+                        for (std::size_t q = 0; q < count; ++q) {
+                            const auto at = indices(q, inner);
+                            ComplexDouble sum = sigma;
+                            for (std::size_t d = 0; d < dimension; ++d) {
+                                sum += lambda.at(at.at(d));
+                            }
+                            if (std::abs(sum) <= 1e-12 * size) {
+                                return make_error<BoxSolution>(MathError::division_by_zero);
+                            }
+                            values[q] /= sum;
+                        }
+                        if (!along_all(v)) {
+                            return make_error<BoxSolution>(MathError::overflow);
+                        }
+                        BoxSolution out{.nodes = rule.nodes, .values = std::vector<double>(dimension == 2 ? n * n : n * n * n, 0.0)};
+                        for (std::size_t q = 0; q < count; ++q) {
+                            const auto at = indices(q, inner);
+                            std::size_t flat = 0;
+                            for (std::size_t d = 0; d < dimension; ++d) {
+                                flat = flat * n + at.at(d) + 1;
+                            }
+                            out.values.at(flat) = values[q].real();
+                        }
+                        return std::move(out);
+                    });
+                });
+            });
+        });
+    });
 }
 
 // --- Sphere and disk ---------------------------------------------------------------------
@@ -421,33 +407,29 @@ auto sphere_grid(std::size_t degree) -> Result<PolarGrid> {
     if (degree > kMaxSphereDegree) {
         return make_error<PolarGrid>(MathError::domain_error);
     }
-    const auto rule = gauss_legendre(degree + 1);
-    if (!rule) {
-        return make_error<PolarGrid>(rule.error());
-    }
-    PolarGrid grid{.radial = {}, .weights = {}, .angles = 2 * degree + 1};
-    for (std::size_t i = rule->nodes.size(); i-- > 0;) {
-        grid.radial.push_back(std::acos(rule->nodes[i]));
-        grid.weights.push_back(rule->weights[i]);
-    }
-    return grid;
+    return gauss_legendre(degree + 1).and_then([&](const auto& rule) -> Result<PolarGrid> {
+        PolarGrid grid{.radial = {}, .weights = {}, .angles = 2 * degree + 1};
+        for (std::size_t i = rule.nodes.size(); i-- > 0;) {
+            grid.radial.push_back(std::acos(rule.nodes[i]));
+            grid.weights.push_back(rule.weights[i]);
+        }
+        return std::move(grid);
+    });
 }
 
 auto disk_grid(std::size_t degree) -> Result<PolarGrid> {
     if (degree > kMaxDiskDegree) {
         return make_error<PolarGrid>(MathError::domain_error);
     }
-    const auto rule = gauss_legendre(degree / 2 + 1);
-    if (!rule) {
-        return make_error<PolarGrid>(rule.error());
-    }
-    PolarGrid grid{.radial = {}, .weights = {}, .angles = 2 * degree + 1};
-    for (const auto [x, w] : std::views::zip(rule->nodes, rule->weights)) {
-        // s = r^2 = (x + 1) / 2 and r dr = ds / 2.
-        grid.radial.push_back(std::sqrt(0.5 * (x + 1.0)));
-        grid.weights.push_back(0.25 * w);
-    }
-    return grid;
+    return gauss_legendre(degree / 2 + 1).and_then([&](auto rule) -> Result<PolarGrid> {
+        PolarGrid grid{.radial = {}, .weights = {}, .angles = 2 * degree + 1};
+        for (const auto [x, w] : std::views::zip(rule.nodes, rule.weights)) {
+            // s = r^2 = (x + 1) / 2 and r dr = ds / 2.
+            grid.radial.push_back(std::sqrt(0.5 * (x + 1.0)));
+            grid.weights.push_back(0.25 * w);
+        }
+        return std::move(grid);
+    });
 }
 
 auto sphere_analysis(std::size_t degree, std::span<const ComplexDouble> values) -> Result<ComplexVector> {
@@ -630,24 +612,22 @@ auto spectral_elements(const std::function<double(double)>& p, const std::functi
     if (!reaction && !left.dirichlet && !right.dirichlet && left.robin == 0.0 && right.robin == 0.0) {
         return make_error<Out>(MathError::division_by_zero);
     }
-    const auto solved = solve_conditioned(stiffness, load);
-    if (!solved) {
-        return make_error<Out>(solved.error());
-    }
-    // Singular to rounding, as at a resonance of a negative q.
-    if (!(std::numeric_limits<double>::epsilon() * solved->amplification <= 1e-2)) {
-        return make_error<Out>(MathError::division_by_zero);
-    }
-    const ComplexVector& u = solved->x;
-    first = 0;
-    for (const std::size_t degree : degrees) {
-        out.values.emplace_back();
-        for (std::size_t i = 0; i <= degree; ++i) {
-            out.values.back().push_back(u.at(first + i).real());
+    return solve_conditioned(stiffness, load).and_then([&](const auto& solved) -> Result<Out> {
+        // Singular to rounding, as at a resonance of a negative q.
+        if (!(std::numeric_limits<double>::epsilon() * solved.amplification <= 1e-2)) {
+            return make_error<Out>(MathError::division_by_zero);
         }
-        first += degree;
-    }
-    return out;
+        const ComplexVector& u = solved.x;
+        first = 0;
+        for (const std::size_t degree : degrees) {
+            out.values.emplace_back();
+            for (std::size_t i = 0; i <= degree; ++i) {
+                out.values.back().push_back(u.at(first + i).real());
+            }
+            first += degree;
+        }
+        return std::move(out);
+    });
 }
 
 auto evaluate_elements(const ElementSolution& u, double x) -> Result<double> {
@@ -685,47 +665,55 @@ auto gegenbauer_reconstruct(const std::function<double(double)>& approximation, 
         return make_error<double>(MathError::domain_error);
     }
     const Basis basis{Family::gegenbauer, lambda};
-    const auto at = basis_values(basis, m + 1, std::clamp((2.0 * x - a - b) / (b - a), -1.0, 1.0));
-    if (!at) {
-        return make_error<double>(at.error());
-    }
-    // The approximation may oscillate far faster than m suggests, so the rule is doubled until
-    // two of them agree.
-    std::optional<double> previous;
-    for (std::size_t points = 250; points <= kMaxCollocationPoints; points *= 2) {
-        const auto rule = jacobi_rule(points, lambda - 0.5, lambda - 0.5);
-        if (!rule) {
-            return make_error<double>(rule.error());
-        }
-        std::vector<double> top(m + 1, 0.0);
-        std::vector<double> bottom(m + 1, 0.0);
-        for (const auto [t, w] : std::views::zip(rule->nodes, rule->weights)) {
-            const auto c = basis_values(basis, m + 1, t);
-            const double f = approximation(0.5 * (a + b) + 0.5 * (b - a) * t);
-            if (!c || !std::isfinite(f)) {
-                return make_error<double>(c ? MathError::domain_error : c.error());
+    return basis_values(basis, m + 1, std::clamp((2.0 * x - a - b) / (b - a), -1.0, 1.0)).and_then([&](const auto& at) -> Result<double> {
+        // The approximation may oscillate far faster than m suggests, so the rule is doubled until
+        // two of them agree.
+        std::optional<double> previous;
+        std::size_t points = 250;
+        std::optional<Result<double>> decided;
+        return try_repeat([&] { return !decided && points <= kMaxCollocationPoints; }, [&]() -> Result<void> {
+            return jacobi_rule(points, lambda - 0.5, lambda - 0.5).and_then([&](auto rule) -> Result<void> {
+                std::vector<double> top(m + 1, 0.0);
+                std::vector<double> bottom(m + 1, 0.0);
+                return try_for_each(std::views::zip(rule.nodes, rule.weights), [&](const auto entry) -> Result<void> {
+                    const auto [t, w] = entry;
+                    const auto c = basis_values(basis, m + 1, t);
+                    const double f = approximation(0.5 * (a + b) + 0.5 * (b - a) * t);
+                    if (!c || !std::isfinite(f)) {
+                        return make_error<void>(c ? MathError::domain_error : c.error());
+                    }
+                    for (std::size_t l = 0; l <= m; ++l) {
+                        top[l] += w * f * (*c)[l];
+                        bottom[l] += w * (*c)[l] * (*c)[l];
+                    }
+                    return {};
+                }).and_then([&]() -> Result<void> {
+                    double sum = 0.0;
+                    double size = 1.0;
+                    for (std::size_t l = 0; l <= m; ++l) {
+                        const double term = top[l] / bottom[l] * at[l];
+                        sum += term;
+                        size = std::max(size, std::abs(term));
+                    }
+                    if (!std::isfinite(sum)) {
+                        return make_error<void>(MathError::overflow);
+                    }
+                    if (previous && std::abs(sum - *previous) <= 1e-9 * size) {
+                        decided = sum;
+                        return {};
+                    }
+                    previous = sum;
+                    points *= 2;
+                    return {};
+                });
+            });
+        }).and_then([&]() -> Result<double> {
+            if (decided) {
+                return *std::move(decided);
             }
-            for (std::size_t l = 0; l <= m; ++l) {
-                top[l] += w * f * (*c)[l];
-                bottom[l] += w * (*c)[l] * (*c)[l];
-            }
-        }
-        double sum = 0.0;
-        double size = 1.0;
-        for (std::size_t l = 0; l <= m; ++l) {
-            const double term = top[l] / bottom[l] * (*at)[l];
-            sum += term;
-            size = std::max(size, std::abs(term));
-        }
-        if (!std::isfinite(sum)) {
-            return make_error<double>(MathError::overflow);
-        }
-        if (previous && std::abs(sum - *previous) <= 1e-9 * size) {
-            return sum;
-        }
-        previous = sum;
-    }
-    return make_error<double>(MathError::not_converged);
+            return make_error<double>(MathError::not_converged);
+        });
+    });
 }
 
 }  // namespace nimblecas

@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/finance/finance.cppm`
+Source: `src/finance/finance.cppm`, `src/finance/finance.cpp`
 
 A comprehensive financial-function suite: time value of
 money (PV, FV, PMT, IPMT, PPMT, NPER, RATE, CUMIPMT, CUMPRINC), cashflow analysis

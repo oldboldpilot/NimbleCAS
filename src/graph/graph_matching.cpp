@@ -193,85 +193,83 @@ auto maximum_matching(const Graph& g) -> Result<Matching> {
 }
 
 auto bipartite_matching(const Graph& g) -> Result<BipartiteMatching> {
-    const auto parts = bipartition(g);
-    if (!parts) {
-        return make_error<BipartiteMatching>(parts.error());
-    }
-    if (parts->side.size() != g.vertex_count()) {
-        return make_error<BipartiteMatching>(MathError::domain_error);
-    }
-    const std::size_t n = g.vertex_count();
-    const Adjacency graph = adjacency(g);
-    std::vector<std::size_t> mate(n, kNone);
-    for (Vertex v = 0; v < n; ++v) {
-        for (const Arc& a : graph[v]) {
-            if (mate[v] == kNone && mate[a.to] == kNone) {
-                mate[v] = a.to;
-                mate[a.to] = v;
+    return bipartition(g).and_then([&](const auto& parts) -> Result<BipartiteMatching> {
+        if (parts.side.size() != g.vertex_count()) {
+            return make_error<BipartiteMatching>(MathError::domain_error);
+        }
+        const std::size_t n = g.vertex_count();
+        const Adjacency graph = adjacency(g);
+        std::vector<std::size_t> mate(n, kNone);
+        for (Vertex v = 0; v < n; ++v) {
+            for (const Arc& a : graph[v]) {
+                if (mate[v] == kNone && mate[a.to] == kNone) {
+                    mate[v] = a.to;
+                    mate[a.to] = v;
+                }
             }
         }
-    }
-    // Alternating breadth-first search from a free left vertex. A right vertex seen by a failed
-    // search cannot lead anywhere until the matching changes, so `seen` is kept until then.
-    std::vector<std::uint8_t> seen(n, 0);
-    std::vector<std::size_t> from(n, kNone);  // the left vertex that reached a right one
-    std::vector<Vertex> queue;
-    const auto reach = [&](Vertex root) -> Vertex {
-        queue.assign(1, root);
-        for (std::size_t head = 0; head < queue.size(); ++head) {
-            const Vertex v = queue[head];
-            for (const Arc& a : graph[v]) {
-                if (seen[a.to] != 0) {
+        // Alternating breadth-first search from a free left vertex. A right vertex seen by a failed
+        // search cannot lead anywhere until the matching changes, so `seen` is kept until then.
+        std::vector<std::uint8_t> seen(n, 0);
+        std::vector<std::size_t> from(n, kNone);  // the left vertex that reached a right one
+        std::vector<Vertex> queue;
+        const auto reach = [&](Vertex root) -> Vertex {
+            queue.assign(1, root);
+            for (std::size_t head = 0; head < queue.size(); ++head) {
+                const Vertex v = queue[head];
+                for (const Arc& a : graph[v]) {
+                    if (seen[a.to] != 0) {
+                        continue;
+                    }
+                    seen[a.to] = 1;
+                    from[a.to] = v;
+                    if (mate[a.to] == kNone) {
+                        return a.to;
+                    }
+                    queue.push_back(mate[a.to]);
+                }
+            }
+            return kNone;
+        };
+        for (bool grew = true; grew;) {
+            grew = false;
+            std::ranges::fill(seen, std::uint8_t{0});
+            for (Vertex root = 0; root < n; ++root) {
+                if (parts.side[root] != 0 || mate[root] != kNone) {
                     continue;
                 }
-                seen[a.to] = 1;
-                from[a.to] = v;
-                if (mate[a.to] == kNone) {
-                    return a.to;
+                Vertex w = reach(root);
+                grew = grew || w != kNone;
+                while (w != kNone) {
+                    const Vertex v = from[w];
+                    const Vertex next = mate[v];
+                    mate[v] = w;
+                    mate[w] = v;
+                    w = next;
                 }
-                queue.push_back(mate[a.to]);
             }
         }
-        return kNone;
-    };
-    for (bool grew = true; grew;) {
-        grew = false;
-        std::ranges::fill(seen, std::uint8_t{0});
-        for (Vertex root = 0; root < n; ++root) {
-            if (parts->side[root] != 0 || mate[root] != kNone) {
-                continue;
+        // Koenig: with Z everything reached from the free left vertices, the cover is the unreached
+        // left vertices and the reached right ones. The last pass found no path, so `seen` is Z's
+        // right part.
+        std::vector<std::uint8_t> reached(n, 0);
+        for (Vertex v = 0; v < n; ++v) {
+            if (seen[v] != 0) {
+                reached[v] = 1;
+                reached[mate[v]] = 1;
             }
-            Vertex w = reach(root);
-            grew = grew || w != kNone;
-            while (w != kNone) {
-                const Vertex v = from[w];
-                const Vertex next = mate[v];
-                mate[v] = w;
-                mate[w] = v;
-                w = next;
+            if (parts.side[v] == 0 && mate[v] == kNone) {
+                reached[v] = 1;
             }
         }
-    }
-    // Koenig: with Z everything reached from the free left vertices, the cover is the unreached
-    // left vertices and the reached right ones. The last pass found no path, so `seen` is Z's
-    // right part.
-    std::vector<std::uint8_t> reached(n, 0);
-    for (Vertex v = 0; v < n; ++v) {
-        if (seen[v] != 0) {
-            reached[v] = 1;
-            reached[mate[v]] = 1;
+        BipartiteMatching out{.edges = matched_edges(g, mate), .cover = {}};
+        for (Vertex v = 0; v < n; ++v) {
+            if ((parts.side[v] == 0) != (reached[v] != 0)) {
+                out.cover.push_back(v);
+            }
         }
-        if (parts->side[v] == 0 && mate[v] == kNone) {
-            reached[v] = 1;
-        }
-    }
-    BipartiteMatching out{.edges = matched_edges(g, mate), .cover = {}};
-    for (Vertex v = 0; v < n; ++v) {
-        if ((parts->side[v] == 0) != (reached[v] != 0)) {
-            out.cover.push_back(v);
-        }
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 // Hungarian algorithm with row and column potentials, one shortest augmenting path per row.
@@ -338,12 +336,10 @@ auto assignment(std::span<const std::vector<std::int64_t>> cost) -> Result<Assig
             total += cost[owner[j]][j];
         }
     }
-    const auto narrowed = graph_detail::narrow(total);
-    if (!narrowed) {
-        return make_error<Assignment>(narrowed.error());
-    }
-    out.total = *narrowed;
-    return out;
+    return graph_detail::narrow(total).and_then([&](const auto& narrowed) -> Result<Assignment> {
+        out.total = narrowed;
+        return std::move(out);
+    });
 }
 
 }  // namespace nimblecas

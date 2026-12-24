@@ -132,11 +132,7 @@ struct Reader {
     }
 
     [[nodiscard]] auto node(const ConstantNode& c) const -> Result<Terms> {
-        const auto v = constant_of(c);
-        if (!v) {
-            return make_error<Terms>(v.error());
-        }
-        return constant_terms(*v);
+        return constant_of(c).and_then([&](const auto& v) -> Result<Terms> { return constant_terms(v); });
     }
 
     [[nodiscard]] auto node(const SymbolNode& s) const -> Result<Terms> {
@@ -154,35 +150,29 @@ struct Reader {
 
     [[nodiscard]] auto node(const AddNode& sum) const -> Result<Terms> {
         Terms out;
-        for (const auto& term : sum.terms) {
-            const auto part = read(term);
-            if (!part) {
-                return part;
+        return try_find_first(sum.terms, [&](const auto& term) -> Result<std::optional<Terms>> {
+            return read(term).and_then([&](const auto& part) -> Result<std::optional<Terms>> {
+                for (const auto& [key, parts] : part) {
+                    add_term(out, key.first, key.second, parts.first, parts.second);
+                }
+                if (!within_bounds(out)) {
+                    return refuse();
+                }
+                return {};
+            });
+        }).and_then([&](auto decided) -> Result<Terms> {
+            if (decided) {
+                return *std::move(decided);
             }
-            for (const auto& [key, parts] : *part) {
-                add_term(out, key.first, key.second, parts.first, parts.second);
-            }
-            if (!within_bounds(out)) {
-                return refuse();
-            }
-        }
-        return out;
+            return std::move(out);
+        });
     }
 
     [[nodiscard]] auto node(const MulNode& mul) const -> Result<Terms> {
         auto out = constant_terms(q(1));
-        for (const auto& factor : mul.factors) {
-            const auto part = read(factor);
-            if (!part) {
-                return part;
-            }
-            auto next = product(out, *part);
-            if (!next) {
-                return next;
-            }
-            out = std::move(*next);
-        }
-        return out;
+        return try_for_each(mul.factors, [&](const auto& factor) -> Result<void> {
+            return read(factor).and_then([&](const auto& part) { return product(out, part); }).transform(assign_to(out));
+        }).and_then([&]() -> Result<Terms> { return std::move(out); });
     }
 
     [[nodiscard]] auto node(const PowerNode& power) const -> Result<Terms> {
@@ -193,65 +183,55 @@ struct Reader {
             return refuse();
         }
         const auto& constant = std::get<ConstantNode>(power.exponent.node().value);
-        const auto n = constant_of(constant);
-        const auto base = read(power.base);
-        if (!n || !base) {
-            return make_error<Terms>(n ? base.error() : n.error());
-        }
-        const auto whole = std::holds_alternative<std::int64_t>(constant.value)
-                               ? std::optional{std::get<std::int64_t>(constant.value)}
-                               : std::nullopt;
-        if (whole && *whole >= 0) {
-            if (*whole > max_degree) {
-                return refuse();
-            }
-            auto out = constant_terms(q(1));
-            for (std::int64_t i = 0; i < *whole; ++i) {
-                auto next = product(out, *base);
-                if (!next) {
-                    return next;
+        return zip_results(constant_of(constant), read(power.base)).and_then(unpacked([&](const auto& n, const auto& base) -> Result<Terms> {
+            const auto whole = std::holds_alternative<std::int64_t>(constant.value)
+                                   ? std::optional{std::get<std::int64_t>(constant.value)}
+                                   : std::nullopt;
+            if (whole && *whole >= 0) {
+                if (*whole > max_degree) {
+                    return refuse();
                 }
-                out = std::move(*next);
+                auto out = constant_terms(q(1));
+                return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, *whole)), [&](std::int64_t i) -> Result<void> {
+                    return product(out, base).transform(assign_to(out));
+                }).and_then([&]() -> Result<Terms> { return std::move(out); });
             }
-            return out;
-        }
-        // Otherwise the base has to be a single c e^(ax).
-        if (base->size() != 1) {
-            return refuse();
-        }
-        const auto& [key, parts] = *base->begin();
-        if (!key.second.is_zero() || parts.first.degree() != 0) {
-            return refuse();
-        }
-        auto scale = parts.first.coefficient(0);
-        if (scale != q(1)) {
-            if (!whole || *whole < -max_degree) {
+            // Otherwise the base has to be a single c e^(ax).
+            if (base.size() != 1) {
                 return refuse();
             }
-            const auto value = scale.pow(*whole);
-            if (!value) {
-                return make_error<Terms>(value.error());
+            const auto& [key, parts] = *base.begin();
+            if (!key.second.is_zero() || parts.first.degree() != 0) {
+                return refuse();
             }
-            scale = *value;
-        }
-        Terms out;
-        add_term(out, key.first.multiply(*n), q(0), BigRationalPoly::constant(scale),
-                 BigRationalPoly::zero());
-        return out;
+            auto scale = parts.first.coefficient(0);
+            if (scale != q(1)) {
+                if (!whole || *whole < -max_degree) {
+                    return refuse();
+                }
+                const auto value = scale.pow(*whole);
+                if (!value) {
+                    return make_error<Terms>(value.error());
+                }
+                scale = *value;
+            }
+            Terms out;
+            add_term(out, key.first.multiply(n), q(0), BigRationalPoly::constant(scale),
+                     BigRationalPoly::zero());
+            return std::move(out);
+        }));
     }
 
     [[nodiscard]] auto exponential(const Expr& argument) const -> Result<Terms> {
-        const auto inner = read(argument);
-        if (!inner) {
-            return inner;
-        }
-        const auto k = as_slope(*inner);
-        if (!k) {
-            return refuse();
-        }
-        Terms out;
-        add_term(out, *k, q(0), BigRationalPoly::constant(q(1)), BigRationalPoly::zero());
-        return out;
+        return read(argument).and_then([&](const auto& inner) -> Result<Terms> {
+            const auto k = as_slope(inner);
+            if (!k) {
+                return refuse();
+            }
+            Terms out;
+            add_term(out, *k, q(0), BigRationalPoly::constant(q(1)), BigRationalPoly::zero());
+            return std::move(out);
+        });
     }
 
     [[nodiscard]] auto node(const FunctionNode& f) const -> Result<Terms> {
@@ -269,30 +249,28 @@ struct Reader {
         if (f.name == "exp") {
             return exponential(f.args.front());
         }
-        const auto inner = read(f.args.front());
-        if (!inner) {
-            return inner;
-        }
-        const auto k = as_slope(*inner);
-        if (!k) {
-            return refuse();
-        }
-        const auto one = BigRationalPoly::constant(q(1));
-        const auto half = BigRationalPoly::constant(
-            BigRational::make(BigInt::from_i64(1), BigInt::from_i64(2)).value_or(q(0)));
-        Terms out;
-        if (f.name == "cos") {
-            add_term(out, q(0), *k, one, BigRationalPoly::zero());
-        } else if (f.name == "sin") {
-            add_term(out, q(0), *k, BigRationalPoly::zero(), one);
-        } else if (f.name == "cosh" || f.name == "sinh") {
-            add_term(out, *k, q(0), half, BigRationalPoly::zero());
-            add_term(out, k->negate(), q(0), f.name == "cosh" ? half : half.negate(),
-                     BigRationalPoly::zero());
-        } else {
-            return refuse();
-        }
-        return out;
+        return read(f.args.front()).and_then([&](const auto& inner) -> Result<Terms> {
+            const auto k = as_slope(inner);
+            if (!k) {
+                return refuse();
+            }
+            const auto one = BigRationalPoly::constant(q(1));
+            const auto half = BigRationalPoly::constant(
+                BigRational::make(BigInt::from_i64(1), BigInt::from_i64(2)).value_or(q(0)));
+            Terms out;
+            if (f.name == "cos") {
+                add_term(out, q(0), *k, one, BigRationalPoly::zero());
+            } else if (f.name == "sin") {
+                add_term(out, q(0), *k, BigRationalPoly::zero(), one);
+            } else if (f.name == "cosh" || f.name == "sinh") {
+                add_term(out, *k, q(0), half, BigRationalPoly::zero());
+                add_term(out, k->negate(), q(0), f.name == "cosh" ? half : half.negate(),
+                         BigRationalPoly::zero());
+            } else {
+                return refuse();
+            }
+            return std::move(out);
+        });
     }
 };
 
@@ -314,11 +292,7 @@ struct Reader {
 
 [[nodiscard]] auto read_as(const Expr& f, std::string_view variable, Reading reading)
     -> Result<ExpPolynomial> {
-    const auto terms = Reader{variable, reading}.read(f);
-    if (!terms) {
-        return make_error<ExpPolynomial>(terms.error());
-    }
-    return to_list(*terms);
+    return Reader{variable, reading}.read(f).and_then([&](const auto& terms) -> Result<ExpPolynomial> { return to_list(terms); });
 }
 
 [[nodiscard]] auto sum_of(std::vector<Expr> terms) -> Expr {
@@ -349,41 +323,35 @@ struct Writer {
 
     [[nodiscard]] auto write(const ExpPolynomial& f) const -> Result<Expr> {
         std::vector<Expr> out;
-        for (const auto& term : f) {
+        return try_for_each(f, [&](const auto& term) -> Result<void> {
             const auto a = rational_expr(term.a);
             const auto b = rational_expr(term.b);
             if (!a || !b) {
-                return make_error<Expr>(MathError::overflow);
+                return make_error<void>(MathError::overflow);
             }
-            for (const bool sine : {false, true}) {
+            return try_for_each(std::array{false, true}, [&](const bool sine) -> Result<void> {
                 const auto& part = sine ? term.sin_part : term.cos_part;
                 std::vector<Expr> powers;
                 std::size_t j = 0;
-                for (const auto& c : part.coefficients()) {
-                    if (!c.is_zero()) {
-                        const auto constant = rational_expr(c);
-                        if (!constant) {
-                            return constant;
-                        }
-                        powers.push_back(j == 0 ? *constant : constant->mul(monomial(j)));
+                return try_for_each(part.coefficients(), [&](const auto& c) -> Result<void> {
+                    return (!c.is_zero() ? rational_expr(c).transform([&](const auto& constant) { powers.push_back(j == 0 ? constant : constant.mul(monomial(j))); }) : Result<void>{}).transform([&] { ++j; });
+                }).and_then([&]() -> Result<void> {
+                    if (powers.empty()) {
+                        return {};
                     }
-                    ++j;
-                }
-                if (powers.empty()) {
-                    continue;
-                }
-                std::vector<Expr> factors{sum_of(std::move(powers))};
-                if (!term.a.is_zero()) {
-                    factors.push_back(growth(*a));
-                }
-                if (!term.b.is_zero()) {
-                    factors.push_back(wave(sine ? "sin" : "cos", *b));
-                }
-                out.push_back(factors.size() == 1 ? factors.front()
-                                                  : Expr::product(std::move(factors)));
-            }
-        }
-        return sum_of(std::move(out));
+                    std::vector<Expr> factors{sum_of(std::move(powers))};
+                    if (!term.a.is_zero()) {
+                        factors.push_back(growth(*a));
+                    }
+                    if (!term.b.is_zero()) {
+                        factors.push_back(wave(sine ? "sin" : "cos", *b));
+                    }
+                    out.push_back(factors.size() == 1 ? factors.front()
+                                                      : Expr::product(std::move(factors)));
+                    return {};
+                });
+            });
+        }).and_then([&]() -> Result<Expr> { return sum_of(std::move(out)); });
     }
 };
 
@@ -521,96 +489,82 @@ struct Gauss {
     if (p.degree() > max_order) {
         return make_error<Out>(MathError::not_implemented);
     }
-    const auto factors = spectral_factors(p);
-    if (!factors) {
-        return make_error<Out>(factors.error());
-    }
-    Out out;
-    std::int64_t covered = 0;
-    for (const auto& f : *factors) {
-        // Exact substitution: every root of factor^m solves P(D) y = 0 with x^j, j < m,
-        // exactly when factor^m divides P.
-        const auto factor =
-            f.radicand.is_zero()
-                ? BigRationalPoly::from_coeffs({f.u.negate(), q(1)})
-                : BigRationalPoly::from_coeffs(
-                      {f.u.multiply(f.u).subtract(f.v.multiply(f.v).multiply(f.radicand)),
-                       f.u.multiply(q(-2)), q(1)});
-        auto power = BigRationalPoly::constant(q(1));
-        for (std::size_t j = 0; j < f.multiplicity; ++j) {
-            power = power.multiply(factor);
+    return spectral_factors(p).and_then([&](const auto& factors) -> Result<Out> {
+        Out out;
+        std::int64_t covered = 0;
+        for (const auto& f : factors) {
+            // Exact substitution: every root of factor^m solves P(D) y = 0 with x^j, j < m,
+            // exactly when factor^m divides P.
+            const auto factor =
+                f.radicand.is_zero()
+                    ? BigRationalPoly::from_coeffs({f.u.negate(), q(1)})
+                    : BigRationalPoly::from_coeffs(
+                          {f.u.multiply(f.u).subtract(f.v.multiply(f.v).multiply(f.radicand)),
+                           f.u.multiply(q(-2)), q(1)});
+            auto power = BigRationalPoly::constant(q(1));
+            for (std::size_t j = 0; j < f.multiplicity; ++j) {
+                power = power.multiply(factor);
+            }
+            const auto division = p.divide(power);
+            if (!division || !division->remainder.is_zero()) {
+                return make_error<Out>(MathError::undefined_value);
+            }
+            covered += power.degree();
+
+            const auto u = rational_expr(f.u);
+            const auto v = rational_expr(f.v);
+            const auto d = rational_expr(f.radicand.sign() < 0 ? f.radicand.negate() : f.radicand);
+            const auto half = Expr::rational(1, 2);
+            if (!u || !v || !d || !half) {
+                return make_error<Out>(MathError::overflow);
+            }
+            for (std::size_t j = 0; j < f.multiplicity; ++j) {
+                const auto with = [&](std::vector<Expr> parts) {
+                    if (j != 0) {
+                        parts.insert(parts.begin(), writer.monomial(j));
+                    }
+                    if (parts.empty()) {
+                        return Expr::integer(1);
+                    }
+                    return parts.size() == 1 ? parts.front() : Expr::product(std::move(parts));
+                };
+                if (f.radicand.is_zero()) {
+                    out.push_back(with(f.u.is_zero() ? Out{} : Out{writer.growth(*u)}));
+                    continue;
+                }
+                const auto root = v->mul(d->pow(*half));
+                if (f.radicand.sign() > 0) {
+                    for (const std::int64_t sign : {1, -1}) {
+                        out.push_back(
+                            with({writer.growth(u->add(Expr::integer(sign).mul(root)))}));
+                    }
+                } else {
+                    for (const bool sine : {false, true}) {
+                        Out parts;
+                        if (!f.u.is_zero()) {
+                            parts.push_back(writer.growth(*u));
+                        }
+                        parts.push_back(writer.wave(sine ? "sin" : "cos", root));
+                        out.push_back(with(std::move(parts)));
+                    }
+                }
+            }
         }
-        const auto division = p.divide(power);
-        if (!division || !division->remainder.is_zero()) {
+        if (covered != p.degree()) {
             return make_error<Out>(MathError::undefined_value);
         }
-        covered += power.degree();
-
-        const auto u = rational_expr(f.u);
-        const auto v = rational_expr(f.v);
-        const auto d = rational_expr(f.radicand.sign() < 0 ? f.radicand.negate() : f.radicand);
-        const auto half = Expr::rational(1, 2);
-        if (!u || !v || !d || !half) {
-            return make_error<Out>(MathError::overflow);
-        }
-        for (std::size_t j = 0; j < f.multiplicity; ++j) {
-            const auto with = [&](std::vector<Expr> parts) {
-                if (j != 0) {
-                    parts.insert(parts.begin(), writer.monomial(j));
-                }
-                if (parts.empty()) {
-                    return Expr::integer(1);
-                }
-                return parts.size() == 1 ? parts.front() : Expr::product(std::move(parts));
-            };
-            if (f.radicand.is_zero()) {
-                out.push_back(with(f.u.is_zero() ? Out{} : Out{writer.growth(*u)}));
-                continue;
-            }
-            const auto root = v->mul(d->pow(*half));
-            if (f.radicand.sign() > 0) {
-                for (const std::int64_t sign : {1, -1}) {
-                    out.push_back(
-                        with({writer.growth(u->add(Expr::integer(sign).mul(root)))}));
-                }
-            } else {
-                for (const bool sine : {false, true}) {
-                    Out parts;
-                    if (!f.u.is_zero()) {
-                        parts.push_back(writer.growth(*u));
-                    }
-                    parts.push_back(writer.wave(sine ? "sin" : "cos", root));
-                    out.push_back(with(std::move(parts)));
-                }
-            }
-        }
-    }
-    if (covered != p.degree()) {
-        return make_error<Out>(MathError::undefined_value);
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 [[nodiscard]] auto solve(const BigRationalPoly& p, const Expr& f, std::string_view variable,
                          Reading reading) -> Result<LinearOdeSolution> {
-    const auto forcing = read_as(f, variable, reading);
-    if (!forcing) {
-        return make_error<LinearOdeSolution>(forcing.error());
-    }
-    const Writer writer{Expr::symbol(std::string{variable}), reading};
-    const auto basis = basis_of(p, writer);
-    if (!basis) {
-        return make_error<LinearOdeSolution>(basis.error());
-    }
-    const auto particular = particular_solution(p, *forcing);
-    if (!particular) {
-        return make_error<LinearOdeSolution>(particular.error());
-    }
-    const auto expression = writer.write(*particular);
-    if (!expression) {
-        return make_error<LinearOdeSolution>(expression.error());
-    }
-    return LinearOdeSolution{*expression, *basis};
+    return read_as(f, variable, reading).and_then([&](const auto& forcing) -> Result<LinearOdeSolution> {
+        const Writer writer{Expr::symbol(std::string{variable}), reading};
+        return basis_of(p, writer).and_then([&](const auto& basis) -> Result<LinearOdeSolution> {
+            return particular_solution(p, forcing).and_then([&](const auto& particular) { return writer.write(particular); }).and_then([&](const auto& expression) -> Result<LinearOdeSolution> { return LinearOdeSolution{expression, basis}; });
+        });
+    });
 }
 
 }  // namespace

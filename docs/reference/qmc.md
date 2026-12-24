@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/qmc/qmc.cppm`
+Source: `src/qmc/qmc.cppm`, `src/qmc/qmc.cpp`
 
 The low-discrepancy counterpart of [`nimblecas.montecarlo`](montecarlo.md)
 (ROADMAP §7.8). Where plain Monte Carlo scatters pseudorandom points and

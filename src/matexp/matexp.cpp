@@ -54,18 +54,12 @@ namespace {
     }
     std::vector<std::vector<Rational>> rows(m.rows(), std::vector<Rational>(m.cols()));
     std::size_t i = 0;
-    for (auto& row : rows) {
+    return try_for_each(rows, [&](auto& row) -> Result<void> {
         std::size_t j = 0;
-        for (Rational& entry : row) {
-            auto small = BigRationalPoly::constant(m.at(i, j++)).to_ratpoly();
-            if (!small) {
-                return make_error<Matrix>(small.error());
-            }
-            entry = small->coefficient(0);
-        }
-        ++i;
-    }
-    return Matrix::from_rows(std::move(rows));
+        return try_for_each(row, [&](Rational& entry) -> Result<void> {
+            return BigRationalPoly::constant(m.at(i, j++)).to_ratpoly().transform([&](const auto& small) { entry = small.coefficient(0); });
+        }).transform([&] { ++i; });
+    }).and_then([&]() -> Result<Matrix> { return Matrix::from_rows(std::move(rows)); });
 }
 
 // The diagonal [q/q] approximant of e^A.
@@ -127,55 +121,40 @@ namespace {
 }  // namespace
 
 auto is_nilpotent(const Matrix& a) -> Result<bool> {
-    auto wide = widen(a);
-    if (!wide) {
-        return make_error<bool>(wide.error());
-    }
-    const std::size_t n = a.rows();
-    BigMatrix power = BigMatrix::identity(n);
-    for (std::size_t k = 0; k < n; ++k) {
-        auto next = times(power, *wide);
-        if (!next) {
-            return make_error<bool>(next.error());
-        }
-        power = *std::move(next);
-    }
-    return power.is_equal(BigMatrix::zero(n, n));
+    return widen(a).and_then([&](const auto& wide) -> Result<bool> {
+        const std::size_t n = a.rows();
+        BigMatrix power = BigMatrix::identity(n);
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t k) -> Result<void> {
+            return times(power, wide).transform(assign_to(power));
+        }).and_then([&]() -> Result<bool> { return power.is_equal(BigMatrix::zero(n, n)); });
+    });
 }
 
 auto matrix_exp_taylor(const Matrix& a, std::int64_t terms) -> Result<Matrix> {
     if (terms < 1) {
         return make_error<Matrix>(MathError::domain_error);
     }
-    auto wide = widen(a);
-    if (!wide) {
-        return make_error<Matrix>(wide.error());
-    }
-    const std::size_t n = a.rows();
-    BigMatrix term = BigMatrix::identity(n);  // A^k / k!
-    BigMatrix sum = term;
-    const BigMatrix nothing = BigMatrix::zero(n, n);
-    for (std::int64_t k = 1; k < terms && !term.is_equal(nothing); ++k) {
-        if (k > kMaxTaylorTerms) {
-            return make_error<Matrix>(MathError::not_implemented);
-        }
-        auto inverse = BigRational::from_int(k).reciprocal();
-        auto product = times(term, *wide);
-        if (!inverse || !product) {
-            return make_error<Matrix>(product ? inverse.error() : product.error());
-        }
-        auto next = product->scale(*inverse);
-        if (!next) {
-            return make_error<Matrix>(next.error());
-        }
-        term = *std::move(next);
-        auto total = sum.add(term);
-        if (!total) {
-            return make_error<Matrix>(total.error());
-        }
-        sum = *std::move(total);
-    }
-    return narrow(sum);
+    return widen(a).and_then([&](const auto& wide) -> Result<Matrix> {
+        const std::size_t n = a.rows();
+        BigMatrix term = BigMatrix::identity(n);  // A^k / k!
+        BigMatrix sum = term;
+        const BigMatrix nothing = BigMatrix::zero(n, n);
+        std::int64_t k = 1;
+        return try_repeat([&] { return k < terms && !term.is_equal(nothing); }, [&]() -> Result<void> {
+            if (k > kMaxTaylorTerms) {
+                return make_error<void>(MathError::not_implemented);
+            }
+            return zip_results(BigRational::from_int(k).reciprocal(), times(term, wide)).and_then(unpacked([&](const auto& inverse, const auto& product) -> Result<void> {
+                return product.scale(inverse).and_then([&](auto next) -> Result<void> {
+                    term = std::move(next);
+                    return sum.add(term).transform([&](auto total) {
+                        sum = std::move(total);
+                        ++k;
+                    });
+                });
+            }));
+        }).and_then([&]() -> Result<Matrix> { return narrow(sum); });
+    });
 }
 
 auto matrix_exp_pade(const Matrix& a, std::size_t q) -> Result<Matrix> {
@@ -192,19 +171,15 @@ auto matrix_exp(const Matrix& a, std::size_t q, std::size_t scaling_power) -> Re
     if (scaling_power > kMaxScalingPower) {
         return make_error<Matrix>(MathError::not_implemented);
     }
-    auto wide = widen(a);
-    if (!wide) {
-        return make_error<Matrix>(wide.error());
-    }
-    auto scale = BigRational::from_int(std::int64_t{1} << scaling_power).reciprocal();
-    if (!scale) {
-        return make_error<Matrix>(scale.error());
-    }
-    auto x = wide->scale(*scale).and_then([q](const BigMatrix& m) { return pade(m, q); });
-    for (std::size_t i = 0; x && i < scaling_power; ++i) {
-        x = times(*x, *x);
-    }
-    return x.and_then(narrow);
+    return widen(a).and_then([&](const auto& wide) -> Result<Matrix> {
+        return BigRational::from_int(std::int64_t{1} << scaling_power).reciprocal().and_then([&](const auto& scale) -> Result<Matrix> {
+            auto x = wide.scale(scale).and_then([q](const BigMatrix& m) { return pade(m, q); });
+            for (std::size_t i = 0; x && i < scaling_power; ++i) {
+                x = times(*x, *x);
+            }
+            return x.and_then(narrow);
+        });
+    });
 }
 
 }  // namespace nimblecas
