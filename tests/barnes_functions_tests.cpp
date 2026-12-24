@@ -80,6 +80,19 @@ auto main() -> int {
                       t.expect_that(v, is(r.re, r.im, prec), std::format("{} of {} periods at ({}, {})", r.function, p.size(), r.w.real(), r.w.imag()));
                   }
               })
+        .test("remainder",
+              [](TestContext& t) {
+                  // At w = 8 to 14 no step is needed for few bits, so little is rounded, and the radius is the bound of what the series leaves out.
+                  for (const std::vector<double>& p : {std::vector<double>{1.0, 1.0}, std::vector<double>{1.0, 0.75, 0.5}}) {
+                      for (int k = 0; k <= 12; ++k) {
+                          const ComplexBall w = complex_ball({8.0 + k / 2.0, 0.0});
+                          const auto gamma = [&](std::int64_t bits) { return balls::log_multiple_gamma(balls::ComplexArithmetic{bits}, w, periods_of(p)); };
+                          const auto zeta = [&](std::int64_t bits) { return balls::multiple_zeta(balls::ComplexArithmetic{bits}, complex_ball({0.5, 0.0}), w, periods_of(p)); };
+                          t.expect(overlap(gamma(24), gamma(200)), std::format("log Gamma_{} at {}", p.size(), 8.0 + k / 2.0));
+                          t.expect(overlap(zeta(24), zeta(200)), std::format("zeta_{} at {}", p.size(), 8.0 + k / 2.0));
+                      }
+                  }
+              })
         .test("order_1",
               [](TestContext& t) {
                   const auto& r = kA.real();
