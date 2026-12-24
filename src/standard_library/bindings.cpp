@@ -78,6 +78,7 @@ auto bind_eigen(Library& library) -> void;
 auto bind_eigensolve(Library& library) -> void;
 auto bind_elliptic_functions(Library& library) -> void;
 auto bind_elliptic_integrals(Library& library) -> void;
+auto bind_entire_growth(Library& library) -> void;
 auto bind_error_integrals(Library& library) -> void;
 auto bind_eta_quotients(Library& library) -> void;
 auto bind_euler_products(Library& library) -> void;
@@ -354,6 +355,7 @@ auto bind_all(Library& library) -> void {
     bind_eigensolve(library);
     bind_elliptic_functions(library);
     bind_elliptic_integrals(library);
+    bind_entire_growth(library);
     bind_error_integrals(library);
     bind_eta_quotients(library);
     bind_euler_products(library);
