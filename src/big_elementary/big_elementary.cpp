@@ -18,10 +18,16 @@ using balls::Rounded;
 using F = ElementaryFunction;
 using Double = std::complex<double>;
 
+constexpr std::int64_t kDoubleBits = 53;
+constexpr std::int64_t kLowestDouble = -1074;
 constexpr std::int64_t kMostPrecision = 16'000;
 constexpr std::int64_t kMostExactPower = 1024;       // powers with whole exponents up to it are multiplied out
 constexpr std::int64_t kMostExactBits = 65'536;     // if they have no more bits than this
 constexpr std::int64_t kMostExponentBits = 40'000;  // of the exponent in a power
+// Beyond this exponent e^x makes every double infinite or 0, and with the second one tanh and its kin differ from their limits
+// by less than any rounding to 16000 bits shows.
+constexpr std::int64_t kFarGrowth = 1500;
+constexpr std::int64_t kFarForLimits = 1 << 20;
 constexpr std::int64_t kNoLowest = -(std::int64_t{1} << 61);
 
 struct Pair {
@@ -32,7 +38,8 @@ struct Pair {
 // The functions at an exact point x + i y. `a` has the bits of the attempt, and polynomials in x and y are exact.
 class Evaluation {
 public:
-    Evaluation(Ball x, Ball y, std::int64_t bits) : x_(std::move(x)), y_(std::move(y)), a_(bits) {}
+    // With `for_doubles` a power beyond every double is bounded, instead of an overflow of the exponent.
+    Evaluation(Ball x, Ball y, std::int64_t bits, bool for_doubles = false) : x_(std::move(x)), y_(std::move(y)), a_(bits), for_doubles_(for_doubles) {}
 
     [[nodiscard]] auto operator()(F f) const -> Pair {
         switch (f) {
@@ -81,7 +88,7 @@ public:
         const Ball log = log_modulus();
         const Ball turn = a_.multiply(v, log);
         if (const auto eighths = ray(); eighths && turn.exact_zero()) {
-            const Ball size = a_.exp(a_.subtract(a_.multiply(u, log), a_.multiply(v, argument())));
+            const Ball size = a_.exp(growth(a_.subtract(a_.multiply(u, log), a_.multiply(v, argument()))));
             const auto [s, c] = a_.sincos_pi(balls::scaled(kExact.multiply(u, balls::whole(*eighths)), -2));
             // A part that is 0 has the sign that it has beside the ray, on the side where the zero of z is.
             const bool axis = (x_.exact_zero() || y_.exact_zero()) && !u.exact_zero();
@@ -89,15 +96,18 @@ public:
             return {a_.multiply(size, c.exact_zero() ? balls::with_sign(Ball{}, axis && s.negative() == falls) : c), a_.multiply(size, s.exact_zero() ? balls::with_sign(Ball{}, axis && c.negative() != falls) : s)};
         }
         const Ball angle = argument();
-        const Ball size = a_.exp(a_.subtract(a_.multiply(u, log), a_.multiply(v, angle)));
+        const Ball size = a_.exp(growth(a_.subtract(a_.multiply(u, log), a_.multiply(v, angle))));
         const auto [s, c] = a_.sincos(a_.add(a_.multiply(u, angle), turn));
         return {a_.multiply(size, c), a_.multiply(size, s)};
     }
 
     // z^n without an error, for n >= 0.
     [[nodiscard]] auto whole_power(std::int64_t n) const -> Pair {
-        Pair power{balls::whole(1), Ball{}};
-        for (const int bit : std::views::iota(0, static_cast<int>(std::bit_width(static_cast<std::uint64_t>(n)))) | std::views::reverse) {
+        if (n == 0) {
+            return {balls::whole(1), Ball{}};
+        }
+        Pair power{x_, y_};
+        for (const int bit : std::views::iota(0, static_cast<int>(std::bit_width(static_cast<std::uint64_t>(n))) - 1) | std::views::reverse) {
             power = product(power, power);
             power = (n >> bit & 1) != 0 ? product(power, {x_, y_}) : power;
         }
@@ -105,6 +115,7 @@ public:
     }
 
 private:
+    [[nodiscard]] auto growth(const Ball& v) const -> Ball { return for_doubles_ && v.has_sign() && v.top() > 13 ? balls::whole(v.negative() ? -kFarGrowth : kFarGrowth) : v; }
     [[nodiscard]] static auto product(const Pair& a, const Pair& b) -> Pair {
         return {kExact.subtract(kExact.multiply(a.re, b.re), kExact.multiply(a.im, b.im)), kExact.add(kExact.multiply(a.re, b.im), kExact.multiply(a.im, b.re))};
     }
@@ -121,9 +132,15 @@ private:
     [[nodiscard]] auto side() const -> bool { return (x_.negative() == y_.negative()) == x_.exact_zero(); }
     static constexpr Arithmetic kExact{std::int64_t{1} << 20};
 
-    // x^2 + y^2, and that less 1.
+    // x^2 + y^2, and that less 1: as (x - 1) (x + 1) + y^2 for the larger part x, so that what is left near |z| = 1 has all its
+    // bits, however small it is.
     [[nodiscard]] auto norm() const -> Ball { return kExact.add(kExact.square(x_), kExact.square(y_)); }
-    [[nodiscard]] auto norm_less_one() const -> Ball { return kExact.subtract(norm(), balls::whole(1)); }
+    [[nodiscard]] auto norm_less_one() const -> Ball {
+        const bool steep = kExact.subtract(balls::magnitude(y_), balls::magnitude(x_)).m.sign() > 0;
+        return without_square(steep ? y_ : x_, steep ? x_ : y_, balls::whole(1));
+    }
+    // x^2 + y^2 - c^2
+    [[nodiscard]] static auto without_square(const Ball& x, const Ball& y, const Ball& c) -> Ball { return kExact.add(kExact.multiply(kExact.subtract(x, c), kExact.add(x, c)), kExact.square(y)); }
     [[nodiscard]] auto half(Ball v) const -> Ball { return balls::scaled(std::move(v), -1); }
 
     [[nodiscard]] auto log_modulus() const -> Ball {
@@ -145,8 +162,8 @@ private:
         return {re, a_.multiply(a_.exp(x_), s)};
     }
     [[nodiscard]] auto shifted_log() const -> Pair {
-        // |1 + z|^2 - 1 = 2x + x^2 + y^2
-        const Ball t = kExact.add(balls::scaled(x_, 1), norm());
+        // |1 + z|^2 - 1 = x (x + 2) + y^2
+        const Ball t = kExact.add(kExact.multiply(x_, kExact.add(x_, balls::whole(2))), kExact.square(y_));
         const Ball shifted = kExact.add(balls::whole(1), x_);
         const Ball size = t.top() < -1 ? a_.log1p(t) : a_.log(kExact.add(balls::whole(1), t));
         return {t.exact_zero() ? with_zero_of(x_, size) : half(size), a_.atan2(y_, shifted)};
@@ -256,7 +273,7 @@ private:
         return {a_.divide(u, square),
                 a_.divide(balls::magnitude(second), square),
                 a_.divide(kExact.add(square, u), square),
-                a_.divide(kExact.subtract(square, u), square),
+                a_.divide(kExact.add(kExact.multiply(u, kExact.subtract(u, balls::whole(1))), kExact.square(second)), square),
                 first.negative() != exchanged,
                 second.negative() == exchanged};
     }
@@ -318,6 +335,7 @@ private:
     Ball x_;
     Ball y_;
     Arithmetic a_;
+    bool for_doubles_ = false;
 };
 
 struct Decision {
@@ -369,8 +387,6 @@ auto to_double(const Rounded& v) -> double {
     const double size = e + std::bit_width(n) > 1024 ? std::numeric_limits<double>::infinity() : std::ldexp(static_cast<double>(n), static_cast<int>(e));
     return v.minus ? -size : size;
 }
-constexpr std::int64_t kDoubleBits = 53;
-constexpr std::int64_t kLowestDouble = -1074;
 auto rounded_value(const Decision& d) -> RoundedValue { return {{to_double(d.re), to_double(d.im)}, d.rounds}; }
 auto finite(Double z) -> bool { return std::isfinite(z.real()) && std::isfinite(z.imag()); }
 
@@ -400,6 +416,7 @@ auto inverse(const Pair& z, std::int64_t bits) -> Pair {
     return {a.divide(z.re, norm), -a.divide(z.im, norm)};
 }
 auto power_decision(const Ball& x, const Ball& y, const Ball& u, const Ball& v, std::int64_t prec, std::int64_t lowest) -> Result<Decision> {
+    const bool for_doubles = lowest == kLowestDouble;
     if (const auto n = whole_exponent(x, y, u, v)) {
         const Pair power = Evaluation{x, y, 0}.whole_power(std::abs(*n));
         return decide(prec, lowest, [&](std::int64_t bits) { return *n < 0 ? inverse(power, bits) : power; });
@@ -412,7 +429,7 @@ auto power_decision(const Ball& x, const Ball& y, const Ball& u, const Ball& v, 
     if (const auto known = simple_power(x, y, u, v)) {
         return *known;
     }
-    return decide(prec, lowest, [&](std::int64_t bits) { return Evaluation{x, y, bits + extra}.power(u, v); });
+    return decide(prec, lowest, [&](std::int64_t bits) { return Evaluation{x, y, bits + extra, for_doubles}.power(u, v); });
 }
 
 }  // namespace
@@ -432,7 +449,13 @@ auto big_elementary(ElementaryFunction f, const BigComplex& z, std::int64_t prec
     if (const auto e = allowed(prec)) {
         return make_error<BigComplex>(*e);
     }
-    return decide(prec, kNoLowest, [&](std::int64_t bits) { return Evaluation{ball_of(z.re), ball_of(z.im), bits}(f); }).and_then([prec](const Decision& d) { return big_complex(d, prec); });
+    // On the axis the functions with a limit reach it, although e^x is beyond every exponent.
+    const auto limited = [](const Ball& v) { return v.top() > 21 ? balls::whole(v.negative() ? -kFarForLimits : kFarForLimits) : v; };
+    const Ball x = ball_of(z.re);
+    const Ball y = ball_of(z.im);
+    const bool along_x = y.exact_zero() && (f == F::tanh || f == F::coth || (f == F::expm1 && x.negative()));
+    const bool along_y = x.exact_zero() && (f == F::tan || f == F::cot);
+    return decide(prec, kNoLowest, [&](std::int64_t bits) { return Evaluation{along_x ? limited(x) : x, along_y ? limited(y) : y, bits}(f); }).and_then([prec](const Decision& d) { return big_complex(d, prec); });
 }
 
 auto big_power(const BigComplex& z, const BigComplex& w, std::int64_t prec) -> Result<BigComplex> {
@@ -455,13 +478,27 @@ auto big_argument(const BigComplex& z, std::int64_t prec) -> Result<BigFloat> {
     return decide(prec, kNoLowest, [&](std::int64_t bits) { return Pair{Evaluation{ball_of(z.re), ball_of(z.im), bits}.argument(), {}}; }).and_then([prec](const Decision& d) { return big(d.re, prec); });
 }
 
+namespace {
+constexpr auto kMostGrowth = static_cast<double>(kFarGrowth);
+auto grows_with_x(F f) -> bool { return f == F::exp || f == F::expm1 || (f >= F::sinh && f <= F::csch); }
+auto grows_with_y(F f) -> bool { return (f >= F::sin && f <= F::csc) || f == F::sin_pi || f == F::cos_pi; }
+}  // namespace
 auto rounded_elementary(ElementaryFunction f, std::complex<double> z) -> Result<RoundedValue> {
+    if (!finite(z)) {
+        return make_error<RoundedValue>(MathError::domain_error);
+    }
+    const Ball x = balls::from_double(grows_with_x(f) ? std::clamp(z.real(), -kMostGrowth, kMostGrowth) : z.real());
+    const Ball y = balls::from_double(grows_with_y(f) ? std::clamp(z.imag(), -kMostGrowth, kMostGrowth) : z.imag());
+    return decide(kDoubleBits, kLowestDouble, [&](std::int64_t bits) { return Evaluation{x, y, bits}(f); }).transform(rounded_value);
+}
+
+auto rounded_modulus(std::complex<double> z) -> Result<RoundedValue> {
     if (!finite(z)) {
         return make_error<RoundedValue>(MathError::domain_error);
     }
     const Ball x = balls::from_double(z.real());
     const Ball y = balls::from_double(z.imag());
-    return decide(kDoubleBits, kLowestDouble, [&](std::int64_t bits) { return Evaluation{x, y, bits}(f); }).transform(rounded_value);
+    return decide(kDoubleBits, kLowestDouble, [&](std::int64_t bits) { return Pair{Evaluation{x, y, bits}.modulus(), {}}; }).transform(rounded_value);
 }
 
 auto rounded_power(std::complex<double> z, std::complex<double> w) -> Result<RoundedValue> {
