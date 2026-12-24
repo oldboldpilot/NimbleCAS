@@ -2660,7 +2660,7 @@ target_link_libraries(nimblecas_filter
 add_library(nimblecas_mvpoly ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mvpoly PUBLIC
   FILE_SET CXX_MODULES FILES src/mvpoly/mvpoly.cppm)
-target_sources(nimblecas_mvpoly PRIVATE src/mvpoly/mvpoly.cpp src/mvpoly/modular_gcd.cpp)
+target_sources(nimblecas_mvpoly PRIVATE src/mvpoly/mvpoly.cpp src/mvpoly/modular_gcd.cpp src/mvpoly/packed.cpp)
 target_link_libraries(nimblecas_mvpoly
   PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_railway nimblecas_core std_module)
 
