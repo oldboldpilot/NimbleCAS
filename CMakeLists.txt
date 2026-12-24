@@ -6538,7 +6538,7 @@ target_link_libraries(nimblecas_numerical_green
   PRIVATE nimblecas_railway nimblecas_diff nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
 add_executable(numerical_green_tests tests/numerical_green_tests.cpp)
 target_link_libraries(numerical_green_tests
-  PRIVATE nimblecas_numerical_green nimblecas_collocation nimblecas_eigensolve nimblecas_matrix_functions nimblecas_pde_separation nimblecas_symbolic nimblecas_core nimblecas_railway nimblecas_testing std_module)
+  PRIVATE nimblecas_numerical_green nimblecas_collocation nimblecas_eigensolve nimblecas_exact_green nimblecas_matrix_functions nimblecas_pde_separation nimblecas_symbolic nimblecas_core nimblecas_railway nimblecas_testing std_module)
 add_test(NAME numerical_green_tests COMMAND numerical_green_tests)
 nimblecas_add_fuzz(numerical_green nimblecas_quadrature nimblecas_collocation nimblecas_eigensolve nimblecas_matrix_functions nimblecas_pde_separation nimblecas_symbolic)
 # ---- nimblecas.singular_green : Green functions of equations of the second order with infinite or singular ends ----

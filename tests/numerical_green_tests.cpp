@@ -6,6 +6,7 @@ import std;
 import nimblecas.core;
 import nimblecas.collocation;
 import nimblecas.eigensolve;
+import nimblecas.exact_green;
 import nimblecas.matrix_functions;
 import nimblecas.numerical_green;
 import nimblecas.pde_separation;
@@ -40,9 +41,6 @@ auto two_points(TestContext& t) -> void {
     // -u'' - k^2 u with a complex k: sin(k x<) sin(k (1 - x>)) / (k sin k).
     const Z k{3.0, 0.2};
     t.expect(near(at(NumericalGreen::make(dirichlet({number(-k * k), {}, number(-1.0)}, 0, 1)), 0.7, 0.4), std::sin(k * 0.4) * std::sin(k * 0.3) / (k * std::sin(k))), "damped waves");
-    // Fast solutions: exp(-k |x - s|) / (2 k) in the middle; the error is relative to the largest value, 1 / (2 k).
-    const auto stiff = NumericalGreen::make(dirichlet({number(1e6), {}, number(-1.0)}, 0, 1));
-    t.expect(near(at(stiff, 0.501, 0.5), std::exp(-1.0) / 2000, 1e-10) && std::ranges::all_of(std::array{0.45, 0.48, 0.51, 0.52, 0.6}, [&](double x) { return at(stiff, x, 0.5).transform([&](Z v) { return std::abs(v * 2000.0 - std::exp(-1000 * std::abs(x - 0.5))) < 1e-11; }) == true; }), "k = 1000");
     // Euler's operator x^2 u'' + x u' - u on (1, 2): p = x, solutions x and 1/x.
     const DifferentialOperator euler{number(-1.0), [](double x) { return Z{x}; }, [](double x) { return Z{x * x}; }};
     const auto kernel = [](double x, double s) {
@@ -56,6 +54,52 @@ auto two_points(TestContext& t) -> void {
     // The clamped beam: x^2 (1 - s)^2 (3 s - x - 2 x s) / 6.
     const NumericalProblem beam{.op = {{}, {}, {}, {}, number(1.0)}, .from = 0, .to = 1, .points = {0, 1}, .conditions = {{.weights = {{1.0}, {}}}, {.weights = {{0.0, 1.0}, {}}}, {.weights = {{}, {1.0}}}, {.weights = {{}, {0.0, 1.0}}}}, .breaks = {}};
     t.expect(near(at(NumericalGreen::make(beam), 0.3, 0.6), 0.09 * 0.16 * (1.8 - 0.3 - 0.36) / 6), "beam");
+}
+
+// Values far below the largest one, to 13 digits of their own. By mpmath with 1200 digits, from the exponentials of the matrix of the system.
+auto small_values(TestContext& t) -> void {
+    const auto are = [&](const Result<NumericalGreen>& g, double s, std::initializer_list<std::pair<double, double>> values, std::string_view what) {
+        for (const auto& [x, want] : values) {
+            const double off = at(g, x, s).transform([&](Z v) { return std::abs(v / want - 1.0); }).value_or(1.0);
+            t.expect(off < 1e-12, std::format("{} at {}: relative error {}", what, x, off));
+        }
+    };
+    const DifferentialOperator stiff{number(1e6), {}, number(-1.0)};
+    are(NumericalGreen::make(dirichlet(stiff, 0, 1)), 0.5, {{0.0005, 3.7125833191843951e-221}, {0.04, 8.3851015930076796e-204}, {0.25, 1.3345951077706382e-112}, {0.5, 0.0005}, {0.52, 1.0305768112192606e-12}, {0.6, 1.8600379880104593e-47}, {0.75, 1.3345951077706382e-112}, {0.96, 8.3851015930079705e-204}, {0.998, 2.5839844092290994e-220}}, "Dirichlet");
+    // u'(0) = 3 u(0), u'(1) = -2 u(1)
+    are(NumericalGreen::make(two_ends(stiff, 0, 1, {-3.0, 1.0}, {2.0, 1.0})), 0.5, {{0.0005, 8.0209323003946196e-221}, {0.6, 1.8600379880104593e-47}, {0.998, 2.6802126094234326e-220}}, "Robin");
+    // (-D^2 + 500^2) (-D^2 + 700^2) u, clamped at both ends.
+    const NumericalProblem beam{.op = {number(1.225e11), {}, number(-7.4e5), {}, number(1.0)}, .from = 0, .to = 1, .points = {0, 1}, .conditions = {{.weights = {{1.0}, {}}}, {.weights = {{0.0, 1.0}, {}}}, {.weights = {{}, {1.0}}}, {.weights = {{}, {0.0, 1.0}}}}, .breaks = {}};
+    are(NumericalGreen::make(beam), 0.375, {{0.01, 2.2958358785714881e-88}, {0.125, 2.1526752636824421e-63}, {0.375, 1.1904761904761905e-9}, {0.4, 1.5452989432597149e-14}, {0.75, 1.5472959950424956e-90}, {0.99, 1.1861253852661225e-142}}, "order 4");
+    // A coefficient that varies: -u'' + 120^3 x u, by the functions of Airy.
+    are(NumericalGreen::make(dirichlet({[](double x) { return Z{1728000 * x}; }, {}, number(-1.0)}, 0, 1)), 0.5, {{0.03125, 3.8020103029057245e-136}, {0.5, 0.00053791474276270743}, {0.75, 1.1046016491938381e-116}, {0.875, 5.2196403741772489e-181}}, "Airy");
+    // Three functions with the rates -700, 400 and -300 and a matrix that is not symmetric; the error is relative to the largest entry at that time.
+    const auto matrix = [](std::vector<double> m) { return ZMatrix::from_real(3, 3, m).value_or(ZMatrix{}); };
+    const SystemProblem mixed{.a = [=](double) -> Result<ZMatrix> { return matrix({-150, 1100, -550, 175, 50, -175, -200, 400, -500}); }, .dimension = 3, .from = 0, .to = 1, .points = {0, 1}, .weights = {matrix({1, 0, 0, 0, 1, 1, 0, 0, 0}), matrix({0, 0, 0, 0, 0, 0, 1, 1, 0})}, .breaks = {}};
+    const std::vector<std::pair<double, std::vector<double>>> values{
+        {0.0625, {-1.339318480904039e-33, -2.6786369618080779e-33, 1.339318480904039e-33, -6.6965924045201949e-34, -1.339318480904039e-33, 6.6965924045201949e-34, -4.4604535755493996e-53, -8.9209071510987993e-53, 4.4604535755493996e-53}},
+        {0.26, {0.00045594098277725527, -0.00091188196555451054, 0.00045594098277725527, -0.012446767091965953, 0.024893534183931905, 0.012446767091965953, -0.02443759320115465, 0.0488751864023093, 0.02534947516670916}},
+        {0.96875, {1.1937387660773569e-104, -2.3874775321547138e-104, -1.1937387660773569e-104, -5.6649013093601085e-95, 1.1329802618720217e-94, 5.6649013093601085e-95, -1.1329802619913956e-94, 2.2659605239827912e-94, 1.1329802619913956e-94}}};
+    t.with(NumericalSystemGreen::make(mixed), "a system", [&](const NumericalSystemGreen& g) {
+        for (const auto& [time, want] : values) {
+            t.with(zip_results(g.value(time, 0.25), ZMatrix::from_real(3, 3, want)).transform(unpacked([](const ZMatrix& a, const ZMatrix& b) { return a.minus(b).norm1() / b.norm1(); })), "a value", [&](double off) { t.expect(off < 1e-12, std::format("system at {}: relative error {}", time, off)); });
+        }
+    });
+    // The solution of u(0) = 1 falls like exp(-k x) and keeps its digits too.
+    NumericalProblem layer = dirichlet(stiff, 0, 1);
+    layer.conditions.front().value = 1.0;
+    const auto u = NumericalGreen::make(layer).and_then([](const NumericalGreen& g) { return g.solve({}); });
+    t.expect(std::ranges::all_of(std::array{0.01, 0.1, 0.25, 0.46}, [&](double x) { return u.and_then([&](const NumericalSolution& v) { return v.at(x); }).transform([&](Z v) { return std::abs(v / std::exp(-1000 * x) - 1.0) < 1e-12; }) == true; }), "a layer at the end");
+}
+
+// The kernel of -u'' + k^2 u from nimblecas.exact_green, which proves it, for k = 20.
+auto against_exact(TestContext& t) -> void {
+    const auto whole = [](std::int64_t v) { return Expr::integer(v); };
+    const auto exact = ode_green(separated_problem({.coefficients = {Expr::power(Expr::symbol("k"), whole(2)), whole(0), whole(-1)}}, whole(0), whole(1), {whole(1), whole(0)}, {whole(2), whole(1)}));
+    const auto numeric = NumericalGreen::make(two_ends({number(400.0), {}, number(-1.0)}, 0, 1, {1.0}, {2.0, 1.0}));
+    for (const auto& [x, s] : {std::pair{0.05, 0.9}, std::pair{0.9, 0.05}, std::pair{0.4, 0.5}, std::pair{0.95, 0.5}}) {
+        t.with(exact.and_then([&](const OdeGreen& g) { return ode_green_value(g, {{"x", x}, {"s", s}, {"k", 20.0}}); }), "exact", [&](double want) { t.expect(at(numeric, x, s).transform([&](Z v) { return std::abs(v / want - 1.0) < 1e-9; }) == true, std::format("{} {}", x, s)); });
+    }
 }
 
 auto other_conditions(TestContext& t) -> void {
@@ -156,5 +200,5 @@ auto expansion(TestContext& t) -> void {
 }  // namespace
 
 auto main() -> int {
-    return TestSuite("nimblecas.numerical_green").test("two points", two_points).test("other conditions", other_conditions).test("generalized", generalized).test("solved", solved).test("systems", systems).test("expansion", expansion).run();
+    return TestSuite("nimblecas.numerical_green").test("two points", two_points).test("small values", small_values).test("against exact", against_exact).test("other conditions", other_conditions).test("generalized", generalized).test("solved", solved).test("systems", systems).test("expansion", expansion).run();
 }
