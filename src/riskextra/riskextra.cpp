@@ -1012,24 +1012,27 @@ auto amortize(double rate, std::int64_t nper, double principal) -> Result<AmortS
         principal <= 0.0 || rate <= -1.0) {
         return make_error<AmortSchedule>(MathError::domain_error);
     }
-    auto pmt = pay_per(rate, nper, principal);
-    if (!pmt) { return make_error<AmortSchedule>(pmt.error()); }
-    AmortSchedule sch;
-    sch.payment = *pmt;
-    sch.interest.reserve(static_cast<std::size_t>(nper));
-    sch.principal.reserve(static_cast<std::size_t>(nper));
-    sch.balance.reserve(static_cast<std::size_t>(nper));
-    double bal = principal;
-    for (std::int64_t p = 0; p < nper; ++p) {
-        const double interest = bal * rate;
-        double princ = *pmt - interest;
-        if (p == nper - 1) { princ = bal; }  // absorb residual round-off into the last payment
-        bal -= princ;
-        sch.interest.push_back(interest);
-        sch.principal.push_back(princ);
-        sch.balance.push_back(bal);
-    }
-    return sch;
+    return pay_per(rate, nper, principal).and_then([&](double payment) -> Result<AmortSchedule> {
+        AmortSchedule sch{.payment = payment, .interest = {}, .principal = {}, .balance = {}};
+        const double growth = std::log1p(rate);
+        // What is owed with k payments left is their value now. Taking each payment off the balance
+        // instead would multiply every rounding error by 1 + rate in each of the periods after it.
+        const auto owed = [&](std::int64_t k) {
+            const auto left = static_cast<double>(k);
+            return rate == 0.0 ? payment * left : payment * (-std::expm1(-left * growth) / rate);
+        };
+        double balance = principal;
+        for (std::int64_t left = nper; left > 0; --left) {
+            sch.interest.push_back(balance * rate);
+            sch.principal.push_back(payment * std::exp(-static_cast<double>(left) * growth));
+            balance = owed(left - 1);
+            sch.balance.push_back(balance);
+            if (!std::isfinite(balance) || !std::isfinite(sch.principal.back())) {
+                return make_error<AmortSchedule>(MathError::overflow);
+            }
+        }
+        return sch;
+    });
 }
 
 }  // namespace nimblecas::riskextra

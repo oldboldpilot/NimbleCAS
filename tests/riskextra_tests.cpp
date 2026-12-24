@@ -222,6 +222,19 @@ auto main() -> int {
                   // pv ((1 + r)^f - 1) with mpmath at 40 digits.
                   t.expect_that(pay_odd(1e-9, 1.5, 1e6, false), [](double v) { return close(v, 0.0015000000003750001, 1e-17); }, "one and a half periods at 1e-9");
               })
+        .test("amortize keeps its balances over many payments",
+              [](TestContext& t) {
+                  // Before the last payment P what is owed is P/(1 + r), so here a third: P = 1/2 but for
+                  // 1.5^-148. A rounding error in an early balance would grow by 1.5 in every period.
+                  t.expect_that(amortize(0.5, 148, 1.0),
+                                [](const AmortSchedule& s) {
+                                    bool split = true;
+                                    for (std::size_t k = 0; k < 148; ++k) { split = split && close(s.interest.at(k) + s.principal.at(k), s.payment, 1e-15); }
+                                    return split && close(s.balance.at(146), 1.0 / 3.0, 1e-15) && s.balance.at(147) == 0.0 &&
+                                           close(std::ranges::fold_left(s.principal, 0.0, std::plus{}), 1.0, 1e-14);
+                                },
+                                "148 payments at one half");
+              })
         .test("linprog in any units",
               [](TestContext& t) {
                   // min -3x - 5y with x <= 4, 2y <= 12, 3x + 2y <= 18 and x + y + z = 10. The third and the
