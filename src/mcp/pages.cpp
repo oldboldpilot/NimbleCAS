@@ -444,6 +444,9 @@ constexpr unsigned char page_fft[] = {
 constexpr unsigned char page_field_plots[] = {
 #embed "../../docs/reference/field_plots.md"
 };
+constexpr unsigned char page_field_propagators[] = {
+#embed "../../docs/reference/field_propagators.md"
+};
 constexpr unsigned char page_field_tower[] = {
 #embed "../../docs/reference/field_tower.md"
 };
@@ -764,6 +767,9 @@ constexpr unsigned char page_matroids[] = {
 };
 constexpr unsigned char page_matstruct[] = {
 #embed "../../docs/reference/matstruct.md"
+};
+constexpr unsigned char page_matsubara_sums[] = {
+#embed "../../docs/reference/matsubara_sums.md"
 };
 constexpr unsigned char page_maxsat[] = {
 #embed "../../docs/reference/maxsat.md"
@@ -1272,6 +1278,9 @@ constexpr unsigned char page_spectra[] = {
 constexpr unsigned char page_spectral[] = {
 #embed "../../docs/reference/spectral.md"
 };
+constexpr unsigned char page_spectral_green[] = {
+#embed "../../docs/reference/spectral_green.md"
+};
 constexpr unsigned char page_spheroidal_functions[] = {
 #embed "../../docs/reference/spheroidal_functions.md"
 };
@@ -1632,6 +1641,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/factor.md", .bytes = page_factor},
         {.path = "docs/reference/fft.md", .bytes = page_fft},
         {.path = "docs/reference/field_plots.md", .bytes = page_field_plots},
+        {.path = "docs/reference/field_propagators.md", .bytes = page_field_propagators},
         {.path = "docs/reference/field_tower.md", .bytes = page_field_tower},
         {.path = "docs/reference/fields.md", .bytes = page_fields},
         {.path = "docs/reference/filter.md", .bytes = page_filter},
@@ -1739,6 +1749,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/matrix_functions.md", .bytes = page_matrix_functions},
         {.path = "docs/reference/matroids.md", .bytes = page_matroids},
         {.path = "docs/reference/matstruct.md", .bytes = page_matstruct},
+        {.path = "docs/reference/matsubara_sums.md", .bytes = page_matsubara_sums},
         {.path = "docs/reference/maxsat.md", .bytes = page_maxsat},
         {.path = "docs/reference/mcmc.md", .bytes = page_mcmc},
         {.path = "docs/reference/mcp.md", .bytes = page_mcp},
@@ -1908,6 +1919,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/special.md", .bytes = page_special},
         {.path = "docs/reference/spectra.md", .bytes = page_spectra},
         {.path = "docs/reference/spectral.md", .bytes = page_spectral},
+        {.path = "docs/reference/spectral_green.md", .bytes = page_spectral_green},
         {.path = "docs/reference/spheroidal_functions.md", .bytes = page_spheroidal_functions},
         {.path = "docs/reference/splines.md", .bytes = page_splines},
         {.path = "docs/reference/splitfield.md", .bytes = page_splitfield},
