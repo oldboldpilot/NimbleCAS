@@ -106,29 +106,31 @@ Everything is in the namespace `nimblecas`. `build`, `build_strings` and `make` 
 
 One thread on an x86-64 server, Release build, nanoseconds for one look-up.
 
-**Names.** The set is the 9234 names of the catalogue. The columns say how many of 100 names that are asked for exist.
+**Names.** The set is the 9250 names of the catalogue. The columns say how many of 100 names that are asked for exist.
 
 | Method | 0 | 10 | 50 | 100 | Build | Memory |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| only `hash_string_64` | 13.8 | 14.3 | 14.3 | 14.2 | | |
-| `std::unordered_set` | 20.9 | 23.4 | 27.6 | 17.4 | 373 µs | |
-| hash table, open addressing | 22.9 | 26.8 | 32.9 | 23.1 | 176 µs | 262144 bytes |
-| `BinaryFuse8` alone | 18.9 | 19.2 | 19.4 | 19.4 | 463 µs | 11776 bytes |
-| `BinaryFuse8`, then the table | 18.8 | 23.4 | 33.8 | 26.0 | 639 µs | 273920 bytes |
-| `CuckooFilter` alone | 19.6 | 22.1 | 30.5 | 19.6 | 321 µs | 32768 bytes |
+| only `hash_string_64` | 14.2 | 14.3 | 14.6 | 14.3 | | |
+| `std::unordered_set` | 20.6 | 22.8 | 27.1 | 16.7 | 374 µs | |
+| hash table, open addressing | 22.7 | 26.6 | 33.8 | 23.3 | 179 µs | 262144 bytes |
+| `BinaryFuse8` alone | 17.6 | 17.9 | 18.1 | 18.2 | 448 µs | 11776 bytes |
+| `BinaryFuse8`, then the table | 17.6 | 22.3 | 32.8 | 25.3 | 627 µs | 273920 bytes |
+| `CuckooFilter` alone | 18.7 | 21.1 | 29.4 | 18.5 | 314 µs | 32768 bytes |
 
-For ten thousand names in memory most of the time is the hash of the text. The filter saves 2 to 4 ns when no name
-exists, nothing when a tenth of them exist, and costs time when half of them do. So the catalogue has no filter.
+For ten thousand names in memory most of the time is the hash of the text. The filter saves 3 to 5 ns when no name
+exists, at most as much when a tenth of them exist, and nothing or less when half of them do. So the catalogue has no filter.
 
 **Numbers.** The keys are 64-bit numbers, and none of those that are asked for exists.
 
-| Count | BinaryFuse8 (ns) | XorFilter8 (ns) | Unordered set (ns) | Build BinaryFuse8 (ns/key) | Build XorFilter8 (ns/key) | Fingerprints per key |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 10^4 | 2.1 | 2.0 | 9.5 | 37 | 38 | 1.28 / 1.23 |
-| 10^6 | 2.1 | 2.0 | 18.9 | 67 | 82 | 1.13 / 1.23 |
-| 10^7 | 2.1 | 2.0 | 44.3 | 117 | 196 | 1.13 / 1.23 |
+| Keys | `BinaryFuse8` | `XorFilter8` | `std::unordered_set` | Build `BinaryFuse8` | Build `XorFilter8` |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10^4 | 1.6 | 1.1 | 11.6 | 36 ns a key | 38 ns a key |
+| 10^6 | 1.6 | 1.1 | 27.3 | 74 ns a key | 89 ns a key |
+| 10^7 | 1.6 | 1.1 | 47.3 | 114 ns a key | 208 ns a key |
 
-Measured share of foreign keys that are found: `BinaryFuse8` 3.90e-3 (expected: 2^-8 = 3.91e-3); `BinaryFuse16` 1.4e-5 to 1.6e-5 (expected: 2^-16 = 1.53e-5).
+The table has 1.28 fingerprints a key for 10^4 keys and 1.13 from 10^6 keys on (binary fuse), and 1.23 (xor).
+Measured share of foreign keys that are found: 3.90e-3 to 3.94e-3 with 8 bits (expected: 2^-8 = 3.91e-3), 1.4e-5 to
+1.7e-5 with 16 bits (expected: 2^-16 = 1.53e-5).
 
 A filter pays in front of a large or remote table when most keys are absent.
 

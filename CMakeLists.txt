@@ -6470,7 +6470,9 @@ nimblecas_add_fuzz(probabilistic_bounds nimblecas_bigint nimblecas_bigrational n
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
   FILE_SET CXX_MODULES FILES src/mcp/mcp.cppm)
-target_sources(nimblecas_mcp_server PRIVATE src/mcp/mcp.cpp)
+target_sources(nimblecas_mcp_server PRIVATE src/mcp/mcp.cpp src/mcp/reference.cpp src/mcp/pages.cpp)
+# The pages come in with #embed, which is standard in C and in C++26.
+set_source_files_properties(src/mcp/pages.cpp PROPERTIES COMPILE_OPTIONS -Wno-c23-extensions)
 target_link_libraries(nimblecas_mcp_server
   PUBLIC nimblecas_library std_module
   PRIVATE nimblecas_fastjson nimblecas_catalog nimblecas_execdoc nimblecas_symbolic nimblecas_bigrational
@@ -6479,7 +6481,7 @@ add_executable(nimblecas_mcp tools/nimblecas_mcp.cpp)
 target_link_libraries(nimblecas_mcp PRIVATE nimblecas_mcp_server nimblecas_standard_library std_module)
 add_executable(mcp_tests tests/mcp_tests.cpp)
 target_link_libraries(mcp_tests
-  PRIVATE nimblecas_mcp_server nimblecas_standard_library nimblecas_fastjson nimblecas_testing std_module)
+  PRIVATE nimblecas_mcp_server nimblecas_catalog nimblecas_standard_library nimblecas_fastjson nimblecas_testing std_module)
 add_test(NAME mcp_tests COMMAND mcp_tests)
 add_executable(mcp_fuzz tests/fuzz/mcp_fuzz.cpp)
 target_link_libraries(mcp_fuzz

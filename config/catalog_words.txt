@@ -8,6 +8,9 @@ a an the of for to in on at by with from into and or is are be it its as that th
 does i we my me can could should there have has any all some given using use used compute computes
 calculate calculation find get give make need want function functions method algorithm routine
 value values return returns result number numbers whether many much two one between
+really very just lot something someone somebody thing stuff people please way try know tell see out up when where who
+why will would was were if not no but than then so too also more most each every them they their his her you your our
+us only about like let help show
 
 # Names that mean the same for every type or module, and so are no sign of a duplicate.
 [conventional]
@@ -132,6 +135,8 @@ y - 5
 # A group that begins with = has words that mean the same in the name of a function too: two names that
 # differ only in them are taken for one name when duplicates are looked for.
 [synonyms]
+trace, matrix trace
+condition number, condition estimate
 = root, zero
 root finding, find root, zero of a function, bracketed zero, enclose root
 = invert, inverse, reciprocal
@@ -495,3 +500,31 @@ diffraction_integrals: Special functions
 fixed_integer: Exact and wide arithmetic
 probabilistic_bounds: Combinatorics
 region_quadrature: Numerical analysis
+automata: Algorithms and data structures
+bigratpoly: Algebra
+blocks: Simulation
+calcvar: Calculus
+dense_solvers: Linear algebra
+diagram: Graphics and documents
+doubledouble: Exact and wide arithmetic
+gauge_scales: Calculus
+interpolation: Numerical analysis
+lie: Topology and tensors
+matstruct: Linear algebra
+multivariate: Probability and statistics
+operator_theory: Linear algebra
+orbit_determination: Mechanics and orbits
+parametric_bvp: Differential equations
+q_polynomials: Special functions
+quantum_stochastic: Stochastic calculus
+scattered_interpolation: Numerical analysis
+sequence_alignment: Algorithms and data structures
+simplify: Expressions
+sparse_stiff: Differential equations
+stationary: Linear algebra
+symbolic: Expressions
+backtracking: Algorithms and data structures
+integer_programming: Optimization
+kalman: Control
+taskdag: Parallel and distributed computing
+collocation: Differential equations
