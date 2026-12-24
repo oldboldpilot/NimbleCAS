@@ -245,6 +245,18 @@ auto rates(Complex phi, Complex n, Complex m) -> fuzz::Verdict {
         })
         .value_or(fuzz::skip());
 }
+// Singular points very near to the way of integration: the values on a cut are those from below, and beside the pole
+// the value is the principal value and half of the residue.
+auto beside(Complex n, double pole, double above, double below, std::int64_t power) -> fuzz::Verdict {
+    const double tiny = std::pow(10.0, static_cast<double>(-power));
+    const auto near_cut = zip_results(complex_elliptic_pi(n, above), complex_elliptic_pi(n, Complex{above, -tiny})).transform([](const auto& v) { return close(std::get<0>(v), std::get<1>(v), 1e-13); });
+    const double half = kPi / 2.0 * std::sqrt(pole / ((pole - 1.0) * (pole - below)));
+    const auto near_pole = zip_results(complex_elliptic_pi(pole, below), complex_elliptic_pi(Complex{pole, tiny}, below), complex_elliptic_pi(Complex{pole, -tiny}, below)).transform([&](const auto& v) {
+        const auto& [principal_value, upper, lower] = v;
+        return close(upper, principal_value + Complex{0.0, half}, 1e-13) && close(lower, principal_value - Complex{0.0, half}, 1e-13);
+    });
+    return !near_cut.value_or(false) ? fuzz::Verdict{"beside the cut"} : near_pole.value_or(false) ? fuzz::pass() : fuzz::Verdict{"beside the pole"};
+}
 // m D = K - E and m D(phi) = F - E, Pi(phi, 0) = F, and a whole period of Pi.
 auto second_kinds(Complex phi, Complex n, Complex m) -> fuzz::Verdict {
     const auto same = [](const Result<Complex>& a, const Result<Complex>& b, const Result<Complex>& c, Complex factor) {
@@ -320,7 +332,7 @@ auto main() -> int {
     const auto positive = fuzz::magnitudes(-2.0, 2.0);
     const auto any = fuzz::any_real();
     const auto any_plane = fuzz::complex_of(any, any);
-    return fuzz::Suite("fuzz: nimblecas.elliptic_integrals", 40)
+    return fuzz::Suite("fuzz: nimblecas.elliptic_integrals", 150)
         .law("complex_carlson_rf complex_carlson_rd complex_carlson_rg complex_carlson_rc", symmetric, plane, plane, plane, plane, fuzz::integers(-300, 100))
         .law("complex_carlson_rj carlson_rg carlson_r", real_quadrature, positive, positive, positive, positive)
         .law("complex_carlson_rj complex_carlson_rc: principal values", principal, positive, positive, positive, positive)
@@ -329,6 +341,7 @@ auto main() -> int {
              fuzz::mixed(fuzz::reals(-1.5, 1.5), fuzz::reals(0.0, 0.0), 0.3), fuzz::complex_of(fuzz::reals(-3.0, 1.5), fuzz::mixed(fuzz::reals(-2.0, 2.0), fuzz::reals(0.0, 0.0), 0.5)))
         .function("complex_carlson_rj", third_from_second, near_unit, near_unit, near_unit)
         .function("complex_carlson_rj", reflected_principal, near_axis, near_axis, near_unit, fuzz::reals(0.1, 3.0))
+        .function("complex_elliptic_pi", beside, fuzz::complex_of(fuzz::reals(-3.0, 3.0), fuzz::reals(0.1, 3.0)), fuzz::reals(1.05, 6.0), fuzz::reals(1.05, 4.0), fuzz::reals(-3.0, 0.95), fuzz::integers(20, 200))
         .function("complex_elliptic_pi_inc", rates, fuzz::complex_of(fuzz::reals(-1.5, 1.5), fuzz::reals(-1.5, 1.5)), near_unit, near_unit)
         .function("complex_elliptic_d_inc", rates, fuzz::complex_of(fuzz::reals(-1.5, 1.5), fuzz::reals(-1.5, 1.5)), near_unit, near_unit)
         .function("complex_elliptic_d", second_kinds, near_unit, near_unit, near_unit)

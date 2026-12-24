@@ -120,6 +120,28 @@ auto bulirsch(TestContext& t) -> void {
     near(t, bulirsch_el3(2.0, 0.5, 0.75), 1.440173576628641525, "bulirsch_el3");
     near(t, bulirsch_el3(1e-3, 1e3, -5.0), 0.0008813750523336838656, "bulirsch_el3");
 }
+// Pi for a large negative n is pi / (2 sqrt(-n)) + O(1 / n), from two parts of the size of K, which cancel but for that.
+auto cancellation(TestContext& t) -> void {
+    for (const double root : {1e20, 1e30, 1e50, 1e100}) {
+        const double n = -root * root;
+        const double limit = std::numbers::pi / 2.0 / root;
+        near(t, complex_elliptic_pi(n, 0.3), limit, "complex_elliptic_pi");
+        near(t, complex_elliptic_pi(n, Complex{0.3, -2.0}), limit, "complex_elliptic_pi");
+        near(t, complex_elliptic_pi_inc(1.0, n, 0.3), limit, "complex_elliptic_pi_inc");
+        near(t, complex_elliptic_pi_inc(4.0, n, 0.3), 3.0 * limit, "complex_elliptic_pi_inc");
+        near(t, bulirsch_cel(0.7, -n, 1.0, 0.0), limit, "bulirsch_cel");
+        near(t, bulirsch_el3(2.0, 0.7, -n), limit, "bulirsch_el3");
+    }
+    near(t, complex_elliptic_pi(Complex{0.0, 1e300}, 0.5), std::polar(std::numbers::pi / 2e150, std::numbers::pi / 4.0), "complex_elliptic_pi");
+    // kc = 1: the principal value of the integral of 1 / cos(2 t) is 0 up to pi / 2, and artanh(1 / x) up to arctan x.
+    t.expect(bulirsch_cel(1.0, -1.0, 1.0, 1.0) == 0.0 && bulirsch_cel(-1.0, -3.0, 2.0, 2.0) == 0.0, "a principal value of 0");
+    near(t, bulirsch_el3(1e200, 1.0, -1.0), 1e-200, "bulirsch_el3");
+    near(t, bulirsch_el3(-2.0, -1.0, -4.0), -0.12770640594149767, "bulirsch_el3");
+    near(t, bulirsch_el3(0.25, 1.0, -4.0), 0.27465307216702745, "bulirsch_el3");
+    near(t, bulirsch_el3(2.0, 1.0, 4.0), 0.66290883183401623, "bulirsch_el3");
+    near(t, bulirsch_cel(1.0, 4.0, 3.0, -1.0), std::numbers::pi * 5.0 / 12.0, "bulirsch_cel");
+    near(t, bulirsch_cel(1.0, -4.0, 3.0, -1.0), std::numbers::pi * 0.4, "bulirsch_cel");
+}
 auto refusals(TestContext& t) -> void {
     const double inf = std::numeric_limits<double>::infinity();
     const auto domain = std::unexpected(MathError::domain_error);
@@ -140,7 +162,7 @@ auto refusals(TestContext& t) -> void {
              "R_{-a}: a' = 0, z < 0, no arguments");
     t.expect(carlson_r(1e-3, std::array{2.0}, std::array{1.0}) == open, "R_{-a} for a small a");
     t.expect(elliptic_d(1.0) == domain && elliptic_d_inc(2.0, 1.5) == domain && elliptic_d_inc(1.0, 4.0) == domain, "D");
-    t.expect(complex_elliptic_k(1.0) == domain && complex_elliptic_pi(1.0, 0.5) == domain && complex_elliptic_d(1.0) == domain && complex_elliptic_pi(Complex{1e300, 1e300}, 0.5) == open,
+    t.expect(complex_elliptic_k(1.0) == domain && complex_elliptic_pi(1.0, 0.5) == domain && complex_elliptic_d(1.0) == domain,
              "K, D and Pi");
     t.expect(complex_elliptic_pi_inc(std::numbers::pi / 2.0, 2.0, Complex{0.5, 0.5}) == open && complex_elliptic_pi_inc(4.0, 1.0, 0.5) == domain && complex_elliptic_pi_inc(0.0, 2.0, 0.5) == Complex{}, "the incomplete Pi");
     t.expect(complex_elliptic_f(1.0, 4.0) == open && complex_elliptic_f(Complex{0.0, 400.0}, 0.5) == open, "F");
@@ -161,6 +183,7 @@ auto main() -> int {
         .test("complex Legendre integrals", legendre_complex)
         .test("inverse functions of Jacobi", inverse_functions)
         .test("Bulirsch", bulirsch)
+        .test("cancellation", cancellation)
         .test("refusals", refusals)
         .run();
 }
