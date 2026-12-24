@@ -765,7 +765,7 @@ Arithmetic::pi	auto pi() const -> Ball		!	165000 1beyond 1bit 1constant
 Arithmetic::ln2	auto ln2() const -> Ball		!	165000 1beyond 1bit 1constant 1ln
 Rounded	struct Rounded	m 2^e, |m 2^e| of a ball rounded to `prec` bits and to a multiple of 2^lowest, ties to even.	!	1integer 1struct
 decided	auto decided(const Ball& a, std::int64_t prec, std::int64_t lowest, bool patient) -> std::optional<Rounded>	Nothing when the bound does not decide. With `patient` false a ball around a point half way between two results, with a radius below 2^-(prec + 1000) of it, is taken for that point: for numbers that can be algebraic, when more bits do not help.	!	1caller 1certain 1enough 1even 1repeat 1round 1tak 1tie)text",
-R"text(big_elementary	docs/reference/big_elementary.md	The elementary functions of a complex number, powers, products and quotients to any number of bits, each part correctly rounded.	Exact and wide arithmetic	tests/big_elementary_tests.cpp tests/fuzz/big_elementary_fuzz.cpp	Every result is correctly rounded, for precisions from 2 to 16000 bits. In the comparison with mpmath, 7600 values of the 32 functions and 14000 powers, products and quotients agreed to the last bit. The arguments were huge, tiny and thin ones, and points next to poles, zeros, cuts and |z| = 1. rounded_elementary starts with 93 bits. That was enough for all but about 1 value in 400 of those points. Powers with a whole exponent up to 1024 are multiplied out exactly when they have at most 65536 bits. ...	2accurac 2agr 2apply 3argument 2atanh 2beyond 6big 5bit 2both 2bound 2branch 2co 3complex 3cut 4doubl 6elementar 4error 3exact 3limit 3nearest 3nimbleca 5part 3pi 3point 4power 5prec 3product 5round 3sign 3zero
+R"text(big_elementary	docs/reference/big_elementary.md	The elementary functions of a complex number, powers, products and quotients to any number of bits, each part correctly rounded.	Complex analysis	tests/big_elementary_tests.cpp tests/fuzz/big_elementary_fuzz.cpp	Every result is correctly rounded, for precisions from 2 to 16000 bits. In the comparison with mpmath, 7600 values of the 32 functions and 14000 powers, products and quotients agreed to the last bit. The arguments were huge, tiny and thin ones, and points next to poles, zeros, cuts and |z| = 1. rounded_elementary starts with 93 bits. That was enough for all but about 1 value in 400 of those points. Powers with a whole exponent up to 1024 are multiplied out exactly when they have at most 65536 bits. ...	2accurac 2agr 2apply 3argument 2atanh 2beyond 6big 5bit 2both 2bound 2branch 2co 3complex 3cut 4doubl 6elementar 4error 3exact 3limit 3nearest 3nimbleca 5part 3pi 3point 4power 5prec 3product 5round 3sign 3zero
 	
 to_string_view	auto to_string_view(ElementaryFunction f) -> std::string_view		!	1nam
 BigComplex	struct BigComplex		!	1bit 1both 1construct 1field 1part 1round 1struct
@@ -5430,7 +5430,7 @@ R"text(ipm	docs/reference/ipm.md	Interior-point LP (§7.22): Mehrotra predictor�
 			solve_ipm: solve a large linear program quickly using an interior-point method
 IpmSolution	struct IpmSolution	The result of a solved LP. On `optimal`, `objective` is c . x (accurate to about the solve tolerance), `x` is the primal optimum (length n), and `y` is the dual optimum / shadow prices (length m). On `infeasible` / `unbounded`, `objective` is 0 and `x`, `y` are empty — they are not meaningful.	!
 solve_ipm	auto solve_ipm(const std::vector<std::vector<double>>& A, const std::vector<double>& b, const std::vector<double>& c) -> Result<IpmSolution>	Solve min c . x s.t. A x = b, x >= 0 with A an m x n matrix (m constraints, n variables), b of length m, c of length n. Dimensions are derived as m = A.size() and n = c.size(). Domain errors (MathError::domain_error): m == 0 or n == 0; a ragged A (some row's width != n); b.size() != m; or any non-finite entry in A, b, or c. On success `IpmStatus::optimal` is returned once the primal residual, dual residual, and duality measure mu are all below the internal tolerance (1e-9). The size of an iterate decides nothing, since a legitimate solution may be large. If the iteration cap is reached with neither convergence nor a certificate, or m * m * n exceeds kMaxIpmWork, `MathError::not_implemented` is returned to signal an honest failure to converge (see the header's honesty boundary). A Cholesky breakdown on the normal equations (numerically rank-deficient A) likewise surfaces as `MathError::not_implemented` rather than a fabricated answer.	!	+ 3alloc 3approxim 3big 1criteria 3exact 3fast 1form 5g2 3instead 3integer 3interior 3larg 6linear 1meet 3network 3numer 4optim 3point 4problem 4program 3quick 3resourc 3solve 1standard 1thr 1without)text",
-R"text(jit	docs/reference/jit.md	Flat Polish Notation bytecode compiler & evaluator (`FlatPolishProgram`, ROADMAP §5).	Expressions	tests/jit_tests.cpp tests/fuzz/jit_fuzz.cpp	Evaluates in numerical double precision. Unbound symbols, mismatched arities, or domain violations (sqrt(-1), ln(0)) return MathError::domain_error; unsupported symbolic functions return MathError::not_implemented. Compilation refuses any constant that is not finite (infinity, NaN) with MathError::undefined_value.	3arity 3batch 3column 4compil 4cuda 4domain 4error 4eval 3evalu 3expr 3express 3flat 4fn 3fuzz 3gpu 3index 5instruct 5jit 4kernel 3math 3md 3na 4nam 4nimbleca 4polish 5program 4sourc 4symbol 4triton 4var
+R"text(jit	docs/reference/jit.md	Flat Polish Notation bytecode compiler & evaluator (`FlatPolishProgram`, ROADMAP §5).	Parallel and distributed computing	tests/jit_tests.cpp tests/fuzz/jit_fuzz.cpp	Evaluates in numerical double precision. Unbound symbols, mismatched arities, or domain violations (sqrt(-1), ln(0)) return MathError::domain_error; unsupported symbolic functions return MathError::not_implemented. Compilation refuses any constant that is not finite (infinity, NaN) with MathError::undefined_value.	3arity 3batch 3column 4compil 4cuda 4domain 4error 4eval 3evalu 3expr 3express 3flat 4fn 3fuzz 3gpu 3index 5instruct 5jit 4kernel 3math 3md 3na 4nam 4nimbleca 4polish 5program 4sourc 4symbol 4triton 4var
 			PolishInstr, FlatPolishProgram: what format does the library use to store a compiled expression for fast evaluation
 PolishInstr	struct PolishInstr		!	3bytecod 3compil 4evalu 4express 3fast 3flat 3format 3formula 3instruct 3intern 3librar 3math 3quick 3rep 3represent 3sequenc 3simpl 3stor 3turn
 FlatPolishProgram	class FlatPolishProgram		!	3bytecod 3compil 1compiler 4evalu 4express 3fast 3format 3formula 3instruct 3intern 3librar 3math 3quick 3rep 3represent 3sequenc 3simpl 3stor 3turn
@@ -5641,14 +5641,58 @@ quantity_at_level	auto quantity_at_level(double level, const LevelUnit& unit) ->
 convert_level	auto convert_level(double level, const LevelUnit& from, const LevelUnit& to) -> Result<double>	The level of the same quantity in another unit, whose reference has the same dimension. Of two units of ratios one may be for root-power quantities and one for powers: the ratio of the powers is the square, and 1 Np is 8.686 dB.	!
 combined_level	auto combined_level(std::span<const double> levels, const LevelUnit& unit) -> Result<double>	The level of the sum of the powers, as of sources of noise that have nothing to do with each other. domain_error for no levels.	!	1add 1correl
 read_level	auto read_level(std::string_view text) -> Result<Quantity>	"-30 dBm", "7.4 pH": the quantity. A space stands between number and name.	!	1known 1such 1text)text",
-R"text(library	docs/reference/library.md	Functions called by name with run-time values: text to values, checked arguments, evaluation of calls within expressions.	Agents and discovery	tests/library_tests.cpp tests/fuzz/library_fuzz.cpp		2api 4argument 2back 3big 4call 2complex 3conver 2document 2domain 3doubl 6error 4exact 3exampl 4express 3graphics 6librar 4list 3md 3modul 5nam 4nimbleca 3parameter 3rational 3read 3shar 5std 3string 3such 5text 3typ
-	Values	#api	parse_value: read a line of text and turn it into a usable value like a number or a list
-	Conversion	#api	to_value, exact_number: turn a piece of text typed by a user into an exact numeric value; as_double, as_expression: convert an exact number into an ordinary floating point value; Owner, Conversion: what type describes which parameter types a function call expects
-	The library	#api	Library, LibraryFunction: run a math function by its name from a string; ResultConversion: convert a computed result into the type my code expects
+R"text(library.bigmatrix	docs/reference/library.md	Matrices of exact numbers as values of nimblecas.library: the list of the rows.	Expressions			4argument 4big 4call 3conver 3doubl 6error 4exact 3exampl 4express 3graph 4graphics 3integer 3kind 7librar 4list 3matrix 3md 4modul 5nam 5nimbleca 3noth 3parameter 4rational 3read 3scen 3shar 5std 3string 5text 4typ
+	
+Conversion	template <> struct Conversion<BigMatrix>		!	1parameter 1typ
+Conversion::from	static auto from(const Value& v) -> std::optional<BigMatrix>		!
+Conversion::to	static auto to(const BigMatrix& x) -> Value		!)text",
+R"text(library.bigrational	docs/reference/library.md	Exact numbers as values of nimblecas.library.	Expressions			4argument 4big 4call 3conver 3doubl 6error 4exact 3exampl 4express 3graph 4graphics 3integer 3kind 7librar 4list 3matrix 3md 4modul 5nam 5nimbleca 3noth 3parameter 4rational 3read 3scen 3shar 5std 3string 5text 4typ
+	
+to_value	auto to_value(BigRational value) -> Value		!	1convert 1express 1fit 1noth 1rational
+exact_number	auto exact_number(const Value& value) -> std::optional<BigRational>		!	1convert 1express 1fit 1noth 1rational
+Conversion	template <> struct Conversion<BigRational>		!	1parameter 1typ
+Conversion::from	static auto from(const Value& v) -> std::optional<BigRational>		!
+Conversion::to	static auto to(const BigRational& x) -> Value		!
+Conversion	template <> struct Conversion<BigInt>		!	1parameter 1typ
+Conversion::from	static auto from(const Value& v) -> std::optional<BigInt>		!
+Conversion::to	static auto to(const BigInt& x) -> Value		!)text",
+R"text(library.bigratpoly	docs/reference/library.md	Polynomials with exact coefficients as values of nimblecas.library: the list of the coefficients, constant term first.	Expressions			4argument 4big 4call 3conver 3doubl 6error 4exact 3exampl 4express 3graph 4graphics 3integer 3kind 7librar 4list 3matrix 3md 4modul 5nam 5nimbleca 3noth 3parameter 4rational 3read 3scen 3shar 5std 3string 5text 4typ
+	
+Conversion	template <> struct Conversion<BigRationalPoly>		!	1parameter 1typ
+Conversion::from	static auto from(const Value& v) -> std::optional<BigRationalPoly>		!
+Conversion::to	static auto to(const BigRationalPoly& x) -> Value		!)text",
+R"text(library.graphics	docs/reference/library.md	Plots and diagrams as values of nimblecas.library.	Graphics and documents			4argument 4big 4call 3conver 3doubl 6error 4exact 3exampl 4express 3graph 4graphics 3integer 3kind 7librar 4list 3matrix 3md 4modul 5nam 5nimbleca 3noth 3parameter 4rational 3read 3scen 3shar 5std 3string 5text 4typ
+	
 Graphic	struct Graphic	A plot or a diagram. The scene is shared, never changed.	!	1equal 1graphics 1unchangeabl 1written
+Conversion	template <> struct Conversion<graphics::Scene>		!	1parameter 1typ
+Conversion::from	static auto from(const Value& v) -> std::optional<graphics::Scene>		!
+Conversion::to	static auto to(graphics::Scene x) -> Value		!)text",
+R"text(library.matrix	docs/reference/library.md	Matrices of rationals of 64 bits as values of nimblecas.library: the list of the rows.	Expressions			4argument 4big 4call 3conver 3doubl 6error 4exact 3exampl 4express 3graph 4graphics 3integer 3kind 7librar 4list 3matrix 3md 4modul 5nam 5nimbleca 3noth 3parameter 4rational 3read 3scen 3shar 5std 3string 5text 4typ
+	
+Conversion	template <> struct Conversion<Matrix>		!	1parameter 1typ
+Conversion::from	static auto from(const Value& v) -> std::optional<Matrix>		!
+Conversion::to	static auto to(const Matrix& x) -> Value		!)text",
+R"text(library.ratpoly	docs/reference/library.md	Rationals of 64 bits, and polynomials with them, as values of nimblecas.library: a polynomial is the list of its coefficients, constant term first.	Expressions			4argument 4big 4call 3conver 3doubl 6error 4exact 3exampl 4express 3graph 4graphics 3integer 3kind 7librar 4list 3matrix 3md 4modul 5nam 5nimbleca 3noth 3parameter 4rational 3read 3scen 3shar 5std 3string 5text 4typ
+	
+Conversion	template <> struct Conversion<Rational>		!	1parameter 1typ
+Conversion::from	static auto from(const Value& v) -> std::optional<Rational>		!
+Conversion::to	static auto to(const Rational& x) -> Value		!
+Conversion	template <> struct Conversion<RationalPoly>		!	1parameter 1typ
+Conversion::from	static auto from(const Value& v) -> std::optional<RationalPoly>		!
+Conversion::to	static auto to(const RationalPoly& x) -> Value		!)text",
+R"text(library.symbolic	docs/reference/library.md	Expressions as values of nimblecas.library.	Expressions			4argument 4big 4call 3conver 3doubl 6error 4exact 3exampl 4express 3graph 4graphics 3integer 3kind 7librar 4list 3matrix 3md 4modul 5nam 5nimbleca 3noth 3parameter 4rational 3read 3scen 3shar 5std 3string 5text 4typ
+	
+as_expression	auto as_expression(const Value& value) -> std::optional<Expr>	An expression, or a number as one.	!	1convert 1fit 1noth 1rational
+Conversion	template <> struct Conversion<Expr>		!	1parameter 1typ
+Conversion::from	static auto from(const Value& v) -> std::optional<Expr>		!
+Conversion::to	static auto to(const Expr& x) -> Value		!)text",
+R"text(library	docs/reference/library.md	Functions called by name with run-time values: text to values, checked arguments, evaluation of calls within expressions.	Agents and discovery	tests/library_tests.cpp tests/fuzz/library_fuzz.cpp		4argument 4big 4call 3conver 3doubl 6error 4exact 3exampl 4express 3graph 4graphics 3integer 3kind 7librar 4list 3matrix 3md 4modul 5nam 5nimbleca 3noth 3parameter 4rational 3read 3scen 3shar 5std 3string 5text 4typ
+	Values	#api	parse_value: read a line of text and turn it into a usable value like a number or a list
+	Conversion	#api	as_double: convert an exact number into an ordinary floating point value; Owner, Conversion: what type describes which parameter types a function call expects
+	The library	#api	Library, LibraryFunction: run a math function by its name from a string; ResultConversion: convert a computed result into the type my code expects
 Value	class Value		!	1abov 1built 1complex 1convert 1error 1exact 1fal 1flo 1mad 1noth 1pass 1point 1tru 1typ
-Value::storage	auto storage() const noexcept -> const Storage&		!	1hold 1variant
-Value::get	template <class T> auto get() const -> std::optional<T>		!
+Value::holds	auto holds() const noexcept -> ValueKind		!
+Value::get	template <class T> requires(kKindOf<T> != ValueKind::nothing) auto get() const -> std::optional<T>		!
 Value::to_string	auto to_string() const -> std::string	Text that parse_value reads back to the same value, with these exceptions: a binary floating-point number reads back as the exact decimal it is printed as; nothing, a complex number, a record, a graphic and an infinite or undefined number do not read back.	!	1form 1limit 1siz 1writ 1written
 Value::kind	auto kind() const -> std::string_view	"number", "list", ...	!	1such 1word
 Field	struct Field		!	1written
@@ -5657,10 +5701,10 @@ parse_value	auto parse_value(std::string_view text) -> CallResult<Value>	Reads a
 Owner	template <class T> struct Owner	A parameter type, as the type that owns the argument: std::span<const T> as std::vector<T>, and std::string_view as std::string.	"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
 Owner	template <class T> struct Owner<std::span<const T>>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
 Owner	template <> struct Owner<std::string_view>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
-to_value	auto to_value(BigRational value) -> Value		"	3convert 3exact 1express 1fit 3input 3librar 1noth 3numer 3par 3piec 3precis 3rational 3string 3symbol 3text 3turn 4typed 4user
-exact_number	auto exact_number(const Value& value) -> std::optional<BigRational>		"	3convert 1express 1fit 3input 3librar 1noth 3numer 3par 3piec 3precis 3rational 3string 3symbol 3text 3turn 4typed 4user
 as_double	auto as_double(const Value& value) -> std::optional<double>		"	3algebra 3approxim 3convert 4exact 1express 1fit 3flo 3formula 3further 1noth 3ordinar 3point 1rational 3represent 3switch 4symbol 3turn
-as_expression	auto as_expression(const Value& value) -> std::optional<Expr>		"	3algebra 3approxim 3convert 4exact 1fit 3flo 3formula 3further 1noth 3ordinar 3point 1rational 3represent 3switch 4symbol 3turn
+integer_digits	auto integer_digits(const Value& value) -> std::optional<std::string>	The digits of a value that is an exact integer, and the value of an integer.	"	1decim 1noth
+integer_value	auto integer_value(std::int64_t x) -> Value		"	164 1bit 1sign 1unsign
+natural_value	auto natural_value(std::uint64_t x) -> Value		"	164 1bit 1integer 1sign 1unsign
 Conversion	template <> struct Conversion<bool>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
 Conversion::from	static auto from(const Value& v) -> std::optional<bool>		"
 Conversion::to	static auto to(bool x) -> Value		"
@@ -5670,15 +5714,6 @@ Conversion::to	static auto to(double x) -> Value		"
 Conversion	template <std::integral T> requires(!std::same_as<T, bool>) struct Conversion<T>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
 Conversion::from	static auto from(const Value& v) -> std::optional<T>		"
 Conversion::to	static auto to(T x) -> Value		"
-Conversion	template <> struct Conversion<BigRational>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
-Conversion::from	static auto from(const Value& v) -> std::optional<BigRational>		"
-Conversion::to	static auto to(const BigRational& x) -> Value		"
-Conversion	template <> struct Conversion<BigInt>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
-Conversion::from	static auto from(const Value& v) -> std::optional<BigInt>		"
-Conversion::to	static auto to(const BigInt& x) -> Value		"
-Conversion	template <> struct Conversion<Rational>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
-Conversion::from	static auto from(const Value& v) -> std::optional<Rational>		"
-Conversion::to	static auto to(const Rational& x) -> Value		"
 Conversion	template <> struct Conversion<std::complex<double>>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
 Conversion::from	static auto from(const Value& v) -> std::optional<std::complex<double>>		"
 Conversion::to	static auto to(std::complex<double> x) -> Value		"
@@ -5687,9 +5722,6 @@ Conversion::from	static auto from(const Value& v) -> std::optional<std::string>	
 Conversion::to	static auto to(std::string x) -> Value		"
 Conversion	template <> struct Conversion<std::string_view>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
 Conversion::to	static auto to(std::string_view x) -> Value		"
-Conversion	template <> struct Conversion<Expr>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
-Conversion::from	static auto from(const Value& v) -> std::optional<Expr>		"
-Conversion::to	static auto to(const Expr& x) -> Value		"
 Conversion	template <> struct Conversion<Value>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
 Conversion::from	static auto from(const Value& v) -> std::optional<Value>		"
 Conversion::to	static auto to(Value x) -> Value		"
@@ -5704,24 +5736,9 @@ Conversion	template <class... T> struct Conversion<std::tuple<T...>>		"	4argumen
 Conversion::to	static auto to(const std::tuple<T...>& x) -> Value		"
 Conversion	template <class A, class B> struct Conversion<std::pair<A, B>>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
 Conversion::to	static auto to(const std::pair<A, B>& x) -> Value		"
-Conversion	template <> struct Conversion<graphics::Scene>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
-Conversion::from	static auto from(const Value& v) -> std::optional<graphics::Scene>		"
-Conversion::to	static auto to(graphics::Scene x) -> Value		"
-Conversion	template <> struct Conversion<RationalPoly>	A polynomial is the list of its coefficients, constant term first; a matrix is the list of its rows.	"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
-Conversion::from	static auto from(const Value& v) -> std::optional<RationalPoly>		"
-Conversion::to	static auto to(const RationalPoly& x) -> Value		"
-Conversion	template <> struct Conversion<BigRationalPoly>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
-Conversion::from	static auto from(const Value& v) -> std::optional<BigRationalPoly>		"
-Conversion::to	static auto to(const BigRationalPoly& x) -> Value		"
-Conversion	template <> struct Conversion<Matrix>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
-Conversion::from	static auto from(const Value& v) -> std::optional<Matrix>		"
-Conversion::to	static auto to(const Matrix& x) -> Value		"
-Conversion	template <> struct Conversion<BigMatrix>		"	4argument 3befor 4call 3check 3convert 3describ 3expect 3librar 3manag 3nam 3parameter 3right 3structur 3text 3turn 4typ
-Conversion::from	static auto from(const Value& v) -> std::optional<BigMatrix>		"
-Conversion::to	static auto to(const BigMatrix& x) -> Value		"
 LibraryFunction	struct LibraryFunction		#	3call 3look 3math 4nam 3plug 3run 3string 3text
 Library	class Library		#	3call 3look 3math 4nam 3plug 3run 3string 3text
-Library::add	template <class F> auto add(std::string module_name, std::string name, F function) -> Library&	Registers a callable, whose parameters and result must have a Conversion. A name may be registered more than once: a call takes the first whose arguments all convert.	#	1typ
+Library::add	template <class F> auto add(std::string module_name, std::string name, F function) -> Library&	Registers a callable, whose parameters and result must have a Conversion. A name may be registered more than once: a call takes the first whose arguments all convert.	#	1compil 1import 1such 1typ 1without
 Library::functions	auto functions() const noexcept -> std::span<const LibraryFunction>		#	1register
 Library::contains	auto contains(std::string_view name) const -> bool	Whether call finds this name.	#	1tru
 Library::call	auto call(std::string_view name, std::span<const Value> arguments) const -> CallResult<Value>	Calls "name" or "module.name". domain_error with a message when there is no such function, when several modules have it, or when the arguments fit none of its forms; otherwise what the function returns.	#	1list
@@ -8969,7 +8986,7 @@ Octonion::inverse	auto inverse() const -> Result<Octonion>		!
 Octonion::divide_left	auto divide_left(const Octonion& d) const -> Result<Octonion>	d^-1 * this, which solves d x = this because the algebra is alternative.	!
 Octonion::divide_right	auto divide_right(const Octonion& d) const -> Result<Octonion>	this * d^-1, which solves x d = this.	!
 Octonion::to_string	auto to_string() const -> std::string	"1 - 2e3 + 1/2e7"; "0" for zero.	!)text",
-R"text(railway	docs/reference/railway.md	Steps over ranges and results that stop at the first error: `try_transform`, `try_fold`, `try_for_each`, `try_find_first`, `try_while`, `try_repeat`, `zip_results`, `unpacked`, `assign_to`, arithmetic operators on `Result<T>`.	Signals and transforms	tests/railway_tests.cpp tests/fuzz/railway_fuzz.cpp		3apply 3argument 5arithmet 4assign 3auto 3call 3combin 5const 4effect 4element 7error 6first 4fold 5helper 4nimbleca 4oper 5over 4railwa 7rang 5stat 5std 5step 4test 4transform 4tupl 4typ 4typenam 4unpack 4whil 4zip
+R"text(railway	docs/reference/railway.md	Steps that stop at the first error: `try_transform`, `try_fold`, `try_while`, `try_repeat`, `zip_results`, `unpacked`, and arithmetic on `Result<T>`.	Signals and transforms	tests/railway_tests.cpp tests/fuzz/railway_fuzz.cpp		3apply 3argument 5arithmet 4assign 3auto 3call 3combin 5const 4effect 4element 7error 6first 4fold 5helper 4nimbleca 4oper 5over 4railwa 7rang 5stat 5std 5step 4test 4transform 4tupl 4typ 4typenam 4unpack 4whil 4zip
 	Helpers over ranges	#helpers-over-ranges	try_transform: apply a function to every item in a list stopping at the first failure; try_fold: combine every item in a list into one result, stopping if any step fails; try_for_each: run an action on each item but stop at the first failure
 	Helpers over state	#helpers-over-state	try_while: run an action on each item but stop at the first failure
 	Helpers over results	#helpers-over-results	zip_results, unpacked: combine several possibly failing values into one or the first failure; assign_to: store a result's value into a variable only when the operation succeeded

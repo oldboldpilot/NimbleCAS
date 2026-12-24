@@ -12,6 +12,8 @@ import nimblecas.latex;
 import nimblecas.reader;
 import nimblecas.graphics;
 import nimblecas.library;
+import nimblecas.library.graphics;
+import nimblecas.library.symbolic;
 
 namespace nimblecas::execdoc {
 namespace {

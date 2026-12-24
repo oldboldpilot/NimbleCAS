@@ -7,6 +7,8 @@ import std;
 import nimblecas.bigratpoly;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.bigratpoly;
+import nimblecas.library.symbolic;
 import nimblecas.linear_systems;
 
 namespace nimblecas {

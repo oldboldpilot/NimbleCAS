@@ -1127,8 +1127,22 @@ target_link_libraries(nimblecas_sat
 # ---- nimblecas.library : functions called by name with run-time values ----
 add_library(nimblecas_library ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_library PUBLIC
-  FILE_SET CXX_MODULES FILES src/library/library.cppm)
-target_sources(nimblecas_library PRIVATE src/library/library.cpp)
+  FILE_SET CXX_MODULES FILES src/library/library.cppm
+  src/library/conversion_bigrational.cppm
+  src/library/conversion_symbolic.cppm
+  src/library/conversion_ratpoly.cppm
+  src/library/conversion_bigratpoly.cppm
+  src/library/conversion_matrix.cppm
+  src/library/conversion_bigmatrix.cppm
+  src/library/conversion_graphics.cppm)
+target_sources(nimblecas_library PRIVATE src/library/library.cpp
+  src/library/conversion_bigrational.cpp
+  src/library/conversion_symbolic.cpp
+  src/library/conversion_ratpoly.cpp
+  src/library/conversion_bigratpoly.cpp
+  src/library/conversion_matrix.cpp
+  src/library/conversion_bigmatrix.cpp
+  src/library/conversion_graphics.cpp)
 target_link_libraries(nimblecas_library
   PUBLIC nimblecas_bigmatrix nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigrational
          nimblecas_bigint nimblecas_reader nimblecas_simplify nimblecas_symbolic nimblecas_graphics nimblecas_railway nimblecas_core

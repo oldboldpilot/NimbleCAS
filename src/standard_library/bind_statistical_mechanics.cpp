@@ -6,6 +6,7 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.statistical_mechanics;
 
 namespace nimblecas {

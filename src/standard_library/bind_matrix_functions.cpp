@@ -6,6 +6,9 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.matrix;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.matrix;
+import nimblecas.library.ratpoly;
 import nimblecas.matrix_functions;
 
 namespace nimblecas {

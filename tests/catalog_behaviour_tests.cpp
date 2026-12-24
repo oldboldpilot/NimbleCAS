@@ -24,6 +24,11 @@ import nimblecas.homology;
 import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.library;
+import nimblecas.library.bigmatrix;
+import nimblecas.library.bigrational;
+import nimblecas.library.bigratpoly;
+import nimblecas.library.matrix;
+import nimblecas.library.symbolic;
 import nimblecas.standard_library;
 import nimblecas.fuzz;
 import nimblecas.testing;
@@ -307,36 +312,37 @@ auto add_expression(const Expr& e, Answer& out) -> void {
                     .value_or(e.to_string());
 }
 auto add_value(const Value& v, Answer& out) -> void {
-    std::visit(
-        [&]<class T>(const T& x) {
-            if constexpr (std::same_as<T, BigRational> || std::same_as<T, double>) {
-                const double number = as_double(v).value_or(std::numeric_limits<double>::quiet_NaN());
-                if (std::isfinite(number)) {
-                    out.form += "n";
-                    out.numbers.emplace_back(number);
-                } else {
-                    out.form += v.to_string();
-                }
-            } else if constexpr (std::same_as<T, std::complex<double>>) {
+    switch (v.holds()) {
+        case ValueKind::exact:
+        case ValueKind::real: {
+            const double number = as_double(v).value_or(std::numeric_limits<double>::quiet_NaN());
+            if (std::isfinite(number)) {
                 out.form += "n";
-                out.numbers.push_back(x);
-            } else if constexpr (std::same_as<T, Expr>) {
-                add_expression(x, out);
-            } else if constexpr (std::same_as<T, List>) {
-                out.form += "[";
-                for (const auto& item : x) {
-                    add_value(item, out);
-                }
-                out.form += "]";
-            } else if constexpr (std::same_as<T, Record>) {
-                for (const auto& field : x) {
-                    add_value(field.value, out);
-                }
+                out.numbers.emplace_back(number);
             } else {
-                out.form += v.to_string() + ";";
+                out.form += v.to_string();
             }
-        },
-        v.storage());
+            break;
+        }
+        case ValueKind::complex:
+            out.form += "n";
+            out.numbers.push_back(v.get<std::complex<double>>().value_or(0.0));
+            break;
+        case ValueKind::expression: add_expression(v.get<Expr>().value_or(Expr::integer(0)), out); break;
+        case ValueKind::list:
+            out.form += "[";
+            for (const auto& item : v.get<List>().value_or(List{})) {
+                add_value(item, out);
+            }
+            out.form += "]";
+            break;
+        case ValueKind::record:
+            for (const auto& field : v.get<Record>().value_or(Record{})) {
+                add_value(field.value, out);
+            }
+            break;
+        default: out.form += v.to_string() + ";";
+    }
 }
 auto answer_of(const Value& v) -> Answer {
     Answer out;

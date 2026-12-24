@@ -8,6 +8,9 @@ import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.ratpoly;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.bigratpoly;
+import nimblecas.library.ratpoly;
 import nimblecas.roots;
 
 namespace nimblecas {

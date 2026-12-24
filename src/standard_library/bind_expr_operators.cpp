@@ -8,6 +8,9 @@ import nimblecas.bigrational;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.ratpoly;
+import nimblecas.library.symbolic;
 import nimblecas.expr_operators;
 
 namespace nimblecas {

@@ -6,6 +6,7 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.pde_analysis;
 import nimblecas.tensor_algebra;
 

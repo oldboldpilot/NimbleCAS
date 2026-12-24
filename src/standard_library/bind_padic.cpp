@@ -7,6 +7,7 @@ import std;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.padic;
 
 namespace nimblecas {

@@ -7,6 +7,8 @@ import std;
 import nimblecas.bigrational;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.symbolic;
 import nimblecas.implicit;
 import nimblecas.bigpowerseries;
 

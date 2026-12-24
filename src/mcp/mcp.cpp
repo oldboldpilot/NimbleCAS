@@ -9,6 +9,8 @@ import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.graphics;
+import nimblecas.library.symbolic;
 import nimblecas.catalog;
 import nimblecas.execdoc;
 import nimblecas.graphics;
@@ -121,23 +123,13 @@ auto is_exact(const Expr& e) -> bool {
         e.node().value);
 }
 auto is_exact(const Value& v) -> bool {
-    return std::visit(
-        []<class T>(const T& x) -> bool {
-            if constexpr (std::same_as<T, double> || std::same_as<T, std::complex<double>>) {
-                return false;
-            } else if constexpr (std::same_as<T, Graphic>) {
-                return false;
-            } else if constexpr (std::same_as<T, Expr>) {
-                return is_exact(x);
-            } else if constexpr (std::same_as<T, List>) {
-                return std::ranges::all_of(x, [](const Value& item) { return is_exact(item); });
-            } else if constexpr (std::same_as<T, Record>) {
-                return std::ranges::all_of(x, [](const Field& f) { return is_exact(f.value); });
-            } else {
-                return true;
-            }
-        },
-        v.storage());
+    const auto items = v.get<List>().value_or(List{});
+    const auto fields = v.get<Record>().value_or(Record{});
+    const auto kind = v.holds();
+    return kind != ValueKind::real && kind != ValueKind::complex && kind != ValueKind::graphic &&
+           v.get<Expr>().transform([](const Expr& e) { return is_exact(e); }).value_or(true) &&
+           std::ranges::all_of(items, [](const Value& item) { return is_exact(item); }) &&
+           std::ranges::all_of(fields, [](const Field& f) { return is_exact(f.value); });
 }
 
 auto entry_json(const CatalogEntry& e, bool callable) -> std::string {

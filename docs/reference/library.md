@@ -11,6 +11,22 @@ an agent gives text, and the library turns that text into typed calls of the oth
 import nimblecas.library;
 ```
 
+This interface names no matrix, polynomial, expression or scene, so a change of those types does not compile its users
+again. Seven small interfaces, all part of this module, bring the conversions of the types of another module. Import
+those whose types your functions take or return:
+
+| Interface | Types |
+| :--- | :--- |
+| `nimblecas.library.bigrational` | `BigRational`, `BigInt`; `to_value`, `exact_number` |
+| `nimblecas.library.symbolic` | `Expr`; `as_expression` |
+| `nimblecas.library.ratpoly` | `Rational`, `RationalPoly` |
+| `nimblecas.library.bigratpoly` | `BigRationalPoly` |
+| `nimblecas.library.matrix` | `Matrix` |
+| `nimblecas.library.bigmatrix` | `BigMatrix` |
+| `nimblecas.library.graphics` | `Graphic`, `graphics::Scene` |
+
+Without the import, `Library::add` does not compile for such a function: "a parameter type has no Conversion".
+
 ## Values
 
 A `Value` is one of: nothing; true or false; an exact number; a floating-point number; a complex
@@ -28,7 +44,10 @@ the same form. A bare symbol is accepted where text is needed.
 | :--- | :--- |
 | `Value` | One value. Built from any of the types above. |
 | `Value::get<T>()` | The stored `T`, or nothing when the value holds another type. |
-| `Value::storage()` | The variant that holds the value. |
+| `Value::holds()`, `ValueKind` | What the value holds: `nothing`, `truth`, `exact`, `real`, `complex`, `text`, `expression`, `list`, `record` or `graphic`. |
+| `kKindOf<T>` | The `ValueKind` of the values that hold a `T`. |
+| `integer_digits(value)` | The decimal digits of a value that is an exact integer, or nothing. |
+| `integer_value(x)`, `natural_value(x)` | The value of a signed or an unsigned 64-bit integer. |
 | `Value::to_string()` | The text of the value, in the form `parse_value` reads back. Nothing, a complex number, a record, a graphic, an infinite or an undefined number do not read back. A binary floating-point number is written as the exact decimal it prints as. |
 | `Value::kind()` | The kind as a word, such as `number` or `list`. |
 | `Value::operator==` | Equal when the kinds and the contents are equal. |

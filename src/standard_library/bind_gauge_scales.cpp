@@ -6,6 +6,8 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.symbolic;
 import nimblecas.gauge_scales;
 
 namespace nimblecas {

@@ -6,6 +6,7 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.library.bigmatrix;
 import nimblecas.abelian_group;
 
 namespace nimblecas {

@@ -8,6 +8,10 @@ import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.library;
+import nimblecas.library.bigmatrix;
+import nimblecas.library.bigrational;
+import nimblecas.library.bigratpoly;
+import nimblecas.library.symbolic;
 import nimblecas.rsolve;
 
 namespace nimblecas {

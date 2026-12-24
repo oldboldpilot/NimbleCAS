@@ -11,11 +11,10 @@ import nimblecas.bigrational;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.reader;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.graphics;
+import nimblecas.library.bigrational;
+import nimblecas.library.graphics;
+import nimblecas.library.symbolic;
 
 namespace nimblecas {
 
@@ -274,34 +273,52 @@ auto print_double(double x) -> std::string { return std::format("{}", x); }
 
 // --- Values ------------------------------------------------------------------
 
-auto Value::operator==(const Value& other) const -> bool { return storage_ == other.storage_; }
-
-auto Value::kind() const -> std::string_view {
+auto Value::holds() const noexcept -> ValueKind {
     return std::visit(
-        []<class T>(const T&) -> std::string_view {
-            if constexpr (std::same_as<T, std::monostate>) {
-                return "nothing";
-            } else if constexpr (std::same_as<T, bool>) {
-                return "true or false";
-            } else if constexpr (std::same_as<T, BigRational>) {
-                return "an exact number";
-            } else if constexpr (std::same_as<T, double>) {
-                return "a floating-point number";
-            } else if constexpr (std::same_as<T, std::complex<double>>) {
-                return "a complex number";
-            } else if constexpr (std::same_as<T, std::string>) {
-                return "text";
-            } else if constexpr (std::same_as<T, Graphic>) {
-                return "a graphic";
-            } else if constexpr (std::same_as<T, Expr>) {
-                return "an expression";
-            } else if constexpr (std::same_as<T, List>) {
-                return "a list";
+        []<class T>(const T& x) -> ValueKind {
+            if constexpr (std::same_as<T, Foreign>) {
+                return x.kind;
             } else {
-                return "a record";
+                return kKindOf<T>;
             }
         },
         storage_);
+}
+
+auto Value::operator==(const Value& other) const -> bool {
+    const auto same = [&]<class T>(std::type_identity<T>) { return get<T>() == other.get<T>(); };
+    if (holds() != other.holds()) {
+        return false;
+    }
+    switch (holds()) {
+        case ValueKind::nothing: return true;
+        case ValueKind::truth: return same(std::type_identity<bool>{});
+        case ValueKind::exact: return same(std::type_identity<BigRational>{});
+        case ValueKind::real: return same(std::type_identity<double>{});
+        case ValueKind::complex: return same(std::type_identity<std::complex<double>>{});
+        case ValueKind::text: return same(std::type_identity<std::string>{});
+        case ValueKind::expression: return same(std::type_identity<Expr>{});
+        case ValueKind::list: return std::get<List>(storage_) == std::get<List>(other.storage_);
+        case ValueKind::record: return std::get<Record>(storage_) == std::get<Record>(other.storage_);
+        case ValueKind::graphic: return same(std::type_identity<Graphic>{});
+    }
+    return false;
+}
+
+auto Value::kind() const -> std::string_view {
+    switch (holds()) {
+        case ValueKind::nothing: return "nothing";
+        case ValueKind::truth: return "true or false";
+        case ValueKind::exact: return "an exact number";
+        case ValueKind::real: return "a floating-point number";
+        case ValueKind::complex: return "a complex number";
+        case ValueKind::text: return "text";
+        case ValueKind::expression: return "an expression";
+        case ValueKind::list: return "a list";
+        case ValueKind::record: return "a record";
+        case ValueKind::graphic: return "a graphic";
+    }
+    return "nothing";
 }
 
 auto Value::to_string() const -> std::string {
@@ -311,6 +328,16 @@ auto Value::to_string() const -> std::string {
             out += (out.empty() ? "" : ", ") + print(item);
         }
         return out;
+    };
+    const auto foreign = [this]() -> std::string {
+        if (const auto x = get<BigRational>()) {
+            return x->to_string();
+        }
+        if (const auto e = get<Expr>()) {
+            return e->to_string();
+        }
+        const auto g = get<Graphic>();
+        return g && g->scene ? std::format("graphic({}x{})", g->scene->width, g->scene->height) : "graphic()";
     };
     return std::visit(
         [&]<class T>(const T& x) -> std::string {
@@ -329,10 +356,8 @@ auto Value::to_string() const -> std::string {
                 return "[" + joined(x, [](const Value& v) { return v.to_string(); }) + "]";
             } else if constexpr (std::same_as<T, Record>) {
                 return "{" + joined(x, [](const Field& f) { return f.name + ": " + f.value.to_string(); }) + "}";
-            } else if constexpr (std::same_as<T, Graphic>) {
-                return x.scene ? std::format("graphic({}x{})", x.scene->width, x.scene->height) : "graphic()";
             } else {
-                return x.to_string();
+                return foreign();
             }
         },
         storage_);
@@ -342,8 +367,11 @@ auto parse_value(std::string_view text) -> CallResult<Value> { return read_value
 
 // --- Conversion --------------------------------------------------------------
 
-auto to_value(BigRational value) -> Value { return Value{std::move(value)}; }
-auto exact_number(const Value& value) -> std::optional<BigRational> { return value.get<BigRational>(); }
+auto integer_digits(const Value& value) -> std::optional<std::string> {
+    return value.get<BigRational>().and_then([](const BigRational& x) { return x.is_integer() ? std::optional{x.numerator().to_string()} : std::nullopt; });
+}
+auto integer_value(std::int64_t x) -> Value { return to_value(BigRational::from_int(x)); }
+auto natural_value(std::uint64_t x) -> Value { return to_value(BigRational::from_bigint(BigInt::from_u64(x))); }
 auto as_double(const Value& value) -> std::optional<double> {
     if (const auto exact = exact_number(value)) {
         return exact->to_double();
@@ -358,60 +386,6 @@ auto Conversion<std::string>::from(const Value& v) -> std::optional<std::string>
     return v.get<std::string>();
 }
 
-auto Conversion<Rational>::from(const Value& v) -> std::optional<Rational> {
-    const auto number = exact_number(v);
-    if (!number) {
-        return std::nullopt;
-    }
-    const auto num = Conversion<std::int64_t>::from(Conversion<BigInt>::to(number->numerator()));
-    const auto den = Conversion<std::int64_t>::from(Conversion<BigInt>::to(number->denominator()));
-    const auto out = num && den ? Rational::make(*num, *den) : make_error<Rational>(MathError::overflow);
-    return out ? std::optional{*out} : std::nullopt;
-}
-auto Conversion<Rational>::to(const Rational& x) -> Value {
-    return to_value(BigRational::from_string(x.to_string()).value_or(BigRational{}));
-}
-
-auto as_expression(const Value& value) -> std::optional<Expr> {
-    if (const auto e = value.get<Expr>()) {
-        return e;
-    }
-    if (const auto x = value.get<double>()) {
-        return Expr::real(*x);
-    }
-    const auto exact = exact_number(value);
-    if (!exact) {
-        return std::nullopt;
-    }
-    const auto num = Conversion<std::int64_t>::from(Conversion<BigInt>::to(exact->numerator()));
-    const auto den = Conversion<std::int64_t>::from(Conversion<BigInt>::to(exact->denominator()));
-    if (!num || !den) {
-        return std::nullopt;
-    }
-    if (*den == 1) {
-        return Expr::integer(*num);
-    }
-    const auto out = Expr::rational(*num, *den);
-    return out ? std::optional{*out} : std::nullopt;
-}
-auto Conversion<Expr>::to(const Expr& x) -> Value {
-    if (!std::holds_alternative<ConstantNode>(x.node().value)) {
-        return Value{x};
-    }
-    return std::visit(
-        []<class T>(const T& c) -> Value {
-            if constexpr (std::same_as<T, double>) {
-                return Value{c};
-            } else if constexpr (std::same_as<T, std::int64_t>) {
-                return Conversion<std::int64_t>::to(c);
-            } else {
-                const auto q = BigRational::make(BigInt::from_i64(c.first), BigInt::from_i64(c.second));
-                return q ? to_value(*q) : Value{};
-            }
-        },
-        std::get<ConstantNode>(x.node().value).value);
-}
-
 auto Conversion<std::complex<double>>::from(const Value& v) -> std::optional<std::complex<double>> {
     if (const auto z = v.get<std::complex<double>>()) {
         return z;
@@ -423,46 +397,6 @@ auto Conversion<std::complex<double>>::from(const Value& v) -> std::optional<std
     return parts && parts->size() == 2 ? std::optional{std::complex<double>{parts->front(), parts->back()}}
                                        : std::nullopt;
 }
-
-auto Conversion<RationalPoly>::from(const Value& v) -> std::optional<RationalPoly> {
-    return Conversion<std::vector<Rational>>::from(v).transform(
-        [](auto c) { return RationalPoly::from_coeffs(std::move(c)); });
-}
-auto Conversion<RationalPoly>::to(const RationalPoly& x) -> Value {
-    return Conversion<std::vector<Rational>>::to(x.coefficients() | std::ranges::to<std::vector>());
-}
-auto Conversion<BigRationalPoly>::from(const Value& v) -> std::optional<BigRationalPoly> {
-    return Conversion<std::vector<BigRational>>::from(v).transform(
-        [](auto c) { return BigRationalPoly::from_coeffs(std::move(c)); });
-}
-auto Conversion<BigRationalPoly>::to(const BigRationalPoly& x) -> Value {
-    return Conversion<std::vector<BigRational>>::to(x.coefficients() | std::ranges::to<std::vector>());
-}
-
-namespace {
-template <class Entry, class M>
-auto matrix_from(const Value& v) -> std::optional<M> {
-    auto rows = Conversion<std::vector<std::vector<Entry>>>::from(v);
-    auto out = rows ? M::from_rows(std::move(*rows)) : make_error<M>(MathError::domain_error);
-    return out ? std::optional{std::move(*out)} : std::nullopt;
-}
-template <class Entry, class M>
-auto matrix_to(const M& x) -> Value {
-    std::vector<std::vector<Entry>> rows;
-    for (const std::size_t i : std::views::iota(std::size_t{0}, x.rows())) {
-        rows.push_back(std::views::iota(std::size_t{0}, x.cols()) |
-                       std::views::transform([&](std::size_t j) { return x.at(i, j); }) |
-                       std::ranges::to<std::vector>());
-    }
-    return Conversion<std::vector<std::vector<Entry>>>::to(rows);
-}
-}  // namespace
-auto Conversion<Matrix>::from(const Value& v) -> std::optional<Matrix> { return matrix_from<Rational, Matrix>(v); }
-auto Conversion<Matrix>::to(const Matrix& x) -> Value { return matrix_to<Rational>(x); }
-auto Conversion<BigMatrix>::from(const Value& v) -> std::optional<BigMatrix> {
-    return matrix_from<BigRational, BigMatrix>(v);
-}
-auto Conversion<BigMatrix>::to(const BigMatrix& x) -> Value { return matrix_to<BigRational>(x); }
 
 // --- The library -------------------------------------------------------------
 
@@ -514,12 +448,11 @@ auto Library::call(std::string_view name, std::span<const Value> arguments) cons
     return unfit(std::format("{}: {}", name, problems));
 }
 
-auto Library::evaluate(std::string_view text) const -> CallResult<Value> { return evaluate_text(text, 0, {}); }
-auto Library::evaluate(std::string_view text, const Names& names) const -> CallResult<Value> {
-    return evaluate_text(text, 0, names);
-}
+namespace {
 
-auto Library::evaluate_text(std::string_view source, int depth, const Names& names) const -> CallResult<Value> {
+auto evaluate_expression(const Library& library, const Expr& e, const Library::Names& names) -> CallResult<Value>;
+
+auto evaluate_text(const Library& library, std::string_view source, int depth, const Library::Names& names) -> CallResult<Value> {
     const auto text = trim(source);
     if (depth > kMaxDepth) {
         return failure(MathError::syntax_error, "nested too deeply");
@@ -535,7 +468,7 @@ auto Library::evaluate_text(std::string_view source, int depth, const Names& nam
         if (!items) {
             return failure(MathError::syntax_error, "brackets or quotes do not match");
         }
-        return try_transform(*items, [&](const auto item) { return evaluate_text(item, depth + 1, names); });
+        return try_transform(*items, [&](const auto item) { return evaluate_text(library, item, depth + 1, names); });
     };
     if (const auto body = inside(text, '[')) {
         return evaluated(*body).transform([](List items) { return Value{std::move(items)}; });
@@ -543,9 +476,9 @@ auto Library::evaluate_text(std::string_view source, int depth, const Names& nam
     const auto name = text.substr(0, static_cast<std::size_t>(std::ranges::distance(
                                          text | std::views::take_while(is_name_char))));
     const auto body = inside(text.substr(name.size()), '(');
-    if (!name.empty() && body && (contains(name) || name.contains('.'))) {
+    if (!name.empty() && body && (library.contains(name) || name.contains('.'))) {
         return evaluated(*body).and_then([&](const List& arguments) -> CallResult<Value> {
-            auto result = call(name, arguments);
+            auto result = library.call(name, arguments);
             const bool symbolic = std::ranges::any_of(arguments, [](const Value& v) { return v.get<Expr>().has_value(); });
             if (result || !result.error().unfit || !symbolic || name.contains('.')) {
                 return result;
@@ -562,14 +495,14 @@ auto Library::evaluate_text(std::string_view source, int depth, const Names& nam
             return Value{Expr::apply(std::string{name}, std::move(parts))};
         });
     }
-    return read_expression(text).and_then([&](const Expr& e) { return evaluate_expression(e, names); });
+    return read_expression(text).and_then([&](const Expr& e) { return evaluate_expression(library, e, names); });
 }
 
-auto Library::evaluate_expression(const Expr& e, const Names& names) const -> CallResult<Value> {
+auto evaluate_expression(const Library& library, const Expr& e, const Library::Names& names) -> CallResult<Value> {
     // The tree with every call and every bound name replaced.
-    const auto rebuilt = [this, &names](const std::vector<Expr>& parts) -> CallResult<std::vector<Expr>> {
+    const auto rebuilt = [&](const std::vector<Expr>& parts) -> CallResult<std::vector<Expr>> {
         return try_transform(parts, [&](const Expr& part) {
-            return evaluate_expression(part, names).and_then([](const Value& value) -> CallResult<Expr> {
+            return evaluate_expression(library, part, names).and_then([](const Value& value) -> CallResult<Expr> {
                 const auto one = as_expression(value);
                 if (!one && !value.get<BigRational>()) {
                     return failure(MathError::domain_error,
@@ -606,13 +539,13 @@ auto Library::evaluate_expression(const Expr& e, const Names& names) const -> Ca
                 // The arguments stay values, so that a call can be given a bound list or graphic.
                 List arguments;
                 for (const Expr& argument : node.args) {
-                    auto value = evaluate_expression(argument, names);
+                    auto value = evaluate_expression(library, argument, names);
                     if (!value) {
                         return value;
                     }
                     arguments.push_back(std::move(*value));
                 }
-                auto result = call(node.name, arguments);
+                auto result = library.call(node.name, arguments);
                 if (result || !result.error().unfit) {
                     return result;
                 }
@@ -633,6 +566,13 @@ auto Library::evaluate_expression(const Expr& e, const Names& names) const -> Ca
             }
         },
         e.node().value);
+}
+
+}  // namespace
+
+auto Library::evaluate(std::string_view text) const -> CallResult<Value> { return evaluate_text(*this, text, 0, {}); }
+auto Library::evaluate(std::string_view text, const Names& names) const -> CallResult<Value> {
+    return evaluate_text(*this, text, 0, names);
 }
 
 }  // namespace nimblecas

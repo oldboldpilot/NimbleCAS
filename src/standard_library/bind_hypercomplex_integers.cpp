@@ -7,6 +7,8 @@ import std;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.library;
+import nimblecas.library.bigmatrix;
+import nimblecas.library.bigrational;
 import nimblecas.hypercomplex_integers;
 
 namespace nimblecas {

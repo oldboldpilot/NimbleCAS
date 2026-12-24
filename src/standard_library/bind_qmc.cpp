@@ -6,6 +6,7 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.ratpoly;
 import nimblecas.library;
+import nimblecas.library.ratpoly;
 import nimblecas.qmc;
 
 namespace nimblecas {
