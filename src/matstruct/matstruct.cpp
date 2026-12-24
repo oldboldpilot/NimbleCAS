@@ -5,6 +5,7 @@ module nimblecas.matstruct;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.bigint;
 import nimblecas.bigrational;

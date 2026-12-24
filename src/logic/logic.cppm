@@ -77,7 +77,6 @@ export module nimblecas.logic;
 
 import std;
 import nimblecas.core;
-import nimblecas.parallel;
 
 export namespace nimblecas {
 

@@ -4,6 +4,7 @@ module nimblecas.heat_conduction;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.scalar_root;
 import nimblecas.special;
 import nimblecas.pde_separation;

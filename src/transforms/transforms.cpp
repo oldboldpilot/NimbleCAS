@@ -5,6 +5,7 @@ module nimblecas.transforms;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.fft;
 
 namespace nimblecas::transforms {

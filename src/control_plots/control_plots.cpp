@@ -5,6 +5,7 @@ module nimblecas.control_plots;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.graphics;
 import nimblecas.linear_systems;
 import nimblecas.plot;

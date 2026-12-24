@@ -28,7 +28,6 @@ export module nimblecas.ratint;
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
-import nimblecas.pfd;
 
 export namespace nimblecas {
 

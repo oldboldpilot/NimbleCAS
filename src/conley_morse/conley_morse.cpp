@@ -4,6 +4,7 @@ module nimblecas.conley_morse;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.graph;
 
 namespace nimblecas {

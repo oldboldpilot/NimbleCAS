@@ -8,7 +8,6 @@ import nimblecas.core;
 import nimblecas.fuzz;
 import nimblecas.graphics;
 import nimblecas.plot;
-import nimblecas.render_checks;
 
 export namespace nimblecas::scene_fuzz {
 

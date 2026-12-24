@@ -5,6 +5,7 @@ module nimblecas.sat;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.rng;
 import nimblecas.parallel;
 

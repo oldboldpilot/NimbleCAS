@@ -2,6 +2,7 @@
 // @author Olumuyiwa Oluwasanmi
 
 import std;
+import nimblecas.railway;
 import nimblecas.catalog;
 import nimblecas.testing;
 

@@ -5,6 +5,7 @@ module nimblecas.simulation;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.tape;
 

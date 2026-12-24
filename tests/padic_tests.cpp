@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.padic;
@@ -175,6 +176,13 @@ auto main() -> int {
                   t.expect_that(Padic::from_integer(2, n64(2), 5), [&](const auto& value) {
                       return exp(value) == std::unexpected(MathError::domain_error);
                   }, "exp(2) diverges in Q_2");
+                  // The largest prime below 2^64: the number of terms once came from a product that did not fit.
+                  constexpr std::uint64_t large = 18446744073709551557ULL;
+                  t.expect_that(Padic::from_integer(large, BigInt::from_u64(large), 40), [&](const auto& x) {
+                      return zip_results(exp(x), x.add(x).and_then([](const Padic& twice) { return exp(twice); })).and_then(unpacked([](const Padic& one, const Padic& two) {
+                          return one.multiply(one).transform([&](const Padic& square) { return two.congruent(square) == true; });
+                      })).value_or(false);
+                  }, "exp(2x) = exp(x)^2 for the largest prime");
                   t.expect_that(Padic::from_integer(5, n64(5), 5), [&](const auto& value) {
                       return log(value) == std::unexpected(MathError::domain_error);
                   }, "log of a non-unit");

@@ -29,8 +29,6 @@ export module nimblecas.bigfactor;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 
 export namespace nimblecas {

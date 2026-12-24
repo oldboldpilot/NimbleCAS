@@ -5,6 +5,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.parallel;
 import nimblecas.taskdag;
 import nimblecas.taskdag_sched;

@@ -5,6 +5,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.expand;
@@ -170,6 +171,23 @@ auto main() -> int {
                   // J_{-1} = -J_1.
                   auto jm1 = cel::bessel_j_series(-1, 1, 5);
                   t.expect(jm1.has_value() && jm1->coefficient(1) == R(-1, 2), "J_{-1} = -J_1");
+              })
+        .test("the_largest_orders_are_refused",
+              [](TestContext& t) {
+                  constexpr auto most = std::numeric_limits<std::size_t>::max();
+                  constexpr auto refused = MathError::not_implemented;
+                  t.expect_error(cel::bessel_j_series(1, 1, most), refused, "bessel_j_series");
+                  t.expect_error(cel::eccentric_anomaly_series(most), refused, "eccentric_anomaly_series");
+                  t.expect_error(cel::equation_of_centre_series(most), refused, "equation_of_centre_series");
+                  t.expect_error(cel::radius_series(most), refused, "radius_series");
+                  t.expect_error(cel::inverse_radius_series(most), refused, "inverse_radius_series");
+                  t.expect_error(cel::eccentric_anomaly_remainder_bound(most, 0.1), refused, "eccentric_anomaly_remainder_bound");
+                  t.expect_error(cel::fg_series(most), refused, "fg_series");
+                  t.expect_error(cel::stumpff_series(2, most), refused, "stumpff_series, order");
+                  t.expect_error(cel::stumpff_series(most, 0), MathError::overflow, "stumpff_series, k");
+                  t.expect_error(cel::eccentric_anomaly_series(cel::kMaxSeriesOrder), MathError::overflow, "the last order that is tried");
+                  t.expect_that(cel::bessel_j_series(std::numeric_limits<std::int64_t>::min(), 1, 3),
+                                [](const PowerSeries& s) { return std::ranges::all_of(s.coefficients(), &Rational::is_zero); }, "J_n for the least n");
               })
         .test("f_and_g_series",
               [&](TestContext& t) {

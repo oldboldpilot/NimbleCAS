@@ -5,6 +5,7 @@ module nimblecas.compsense;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.plugin;
 import nimblecas.port.linear_solver;
 import nimblecas.ratpoly;

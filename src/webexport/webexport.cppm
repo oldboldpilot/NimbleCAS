@@ -41,7 +41,6 @@ export module nimblecas.webexport;
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.latex;
 
 export namespace nimblecas {
 

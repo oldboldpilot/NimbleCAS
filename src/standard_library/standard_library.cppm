@@ -16,8 +16,6 @@ export module nimblecas.standard_library;
 
 import std;
 import nimblecas.core;
-import nimblecas.symbolic;
-import nimblecas.evalnum;
 import nimblecas.library;
 import nimblecas.graphics;
 import nimblecas.space_plot;

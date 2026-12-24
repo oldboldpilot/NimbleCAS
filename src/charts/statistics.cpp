@@ -5,6 +5,7 @@ module nimblecas.charts;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.graphics;
 import nimblecas.multivariate;
 import nimblecas.nonparametric;

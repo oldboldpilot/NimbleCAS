@@ -8,6 +8,7 @@ module nimblecas.polynomial;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.simd;
 import nimblecas.parallel;
 

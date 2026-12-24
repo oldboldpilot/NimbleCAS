@@ -5,6 +5,7 @@ module nimblecas.graph_measures;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bitset;
 import nimblecas.graph;
 import nimblecas.graph_algorithms;

@@ -5,6 +5,7 @@ module nimblecas.smc;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.rng;
 
 namespace nimblecas::smc {

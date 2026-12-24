@@ -51,10 +51,7 @@ export module nimblecas.matstruct;
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
-import nimblecas.bigint;
-import nimblecas.bigrational;
 import nimblecas.matrix;
-import nimblecas.matdecomp;  // reuse is_symmetric et al. (no duplicated predicates)
 
 export namespace nimblecas {
 

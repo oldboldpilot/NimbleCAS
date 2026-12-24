@@ -30,7 +30,6 @@ export module nimblecas.csp;
 
 import std;
 import nimblecas.core;
-import nimblecas.parallel;
 
 export namespace nimblecas {
 

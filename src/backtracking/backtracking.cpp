@@ -5,6 +5,7 @@ module nimblecas.backtracking;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 
 namespace nimblecas {
 namespace {

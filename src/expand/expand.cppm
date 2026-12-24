@@ -25,8 +25,6 @@ export module nimblecas.expand;
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.simplify;
-import nimblecas.combinatorics;
 
 export namespace nimblecas {
 

@@ -5,6 +5,7 @@ module nimblecas.oscillatory;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.matrix_functions;
 import nimblecas.numerical_limits;
 import nimblecas.quadrature;

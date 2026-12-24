@@ -3,9 +3,12 @@
 
 module nimblecas.recurrence;
 
+import nimblecas.railway;
 import nimblecas.bigmatrix;
 import nimblecas.bigratpoly;
 import nimblecas.bigrational;
+import nimblecas.matrix;
+import nimblecas.roots;
 
 namespace nimblecas {
 

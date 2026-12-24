@@ -52,9 +52,7 @@ export module nimblecas.recurrence;
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
-import nimblecas.roots;
 import nimblecas.symbolic;
-import nimblecas.matrix;
 
 export namespace nimblecas {
 

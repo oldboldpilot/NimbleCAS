@@ -5,6 +5,7 @@ module nimblecas.evalnum;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 
 namespace nimblecas {

@@ -206,6 +206,28 @@ auto main() -> int {
                   t.expect(!constrained_min_variance(cov, ub_bad).has_value(),
                            "sum(upper) < 1 -> infeasible");
               })
+        .test("the risk of a portfolio is the square root of w' C w",
+              [](TestContext& t) {
+                  const std::vector<std::vector<double>> cov{{0.04, 0.01}, {0.01, 0.09}};
+                  const std::array<double, 2> mu{0.05, 0.15};
+                  const std::array<double, 2> box{1.0, 1.0};
+                  const auto risk_of = [&](const std::vector<double>& w) {
+                      return std::sqrt(w.at(0) * w.at(0) * 0.04 + 2.0 * w.at(0) * w.at(1) * 0.01 + w.at(1) * w.at(1) * 0.09);
+                  };
+                  // A return of 0.10 needs halves: 0.25 * 0.04 + 0.5 * 0.01 + 0.25 * 0.09 = 0.0375.
+                  t.expect_that(constrained_efficient_portfolio(cov, mu, 0.10, box),
+                                [](const FrontierPoint& p) { return close(p.risk, std::sqrt(0.0375), 1e-12); },
+                                "half of each asset");
+                  // Least variance: 0.08/0.11 = 8/11 of the first, variance (0.04 * 0.09 - 0.0001)/0.11.
+                  // Highest return: the second alone, with its deviation 0.3.
+                  t.expect_that(constrained_frontier(cov, mu, 5, box),
+                                [&](const std::vector<FrontierPoint>& f) {
+                                    return f.size() == 5 && close(f.front().risk, std::sqrt(0.0035 / 0.11), 1e-9) &&
+                                           close(f.back().risk, 0.3, 1e-9) &&
+                                           std::ranges::all_of(f, [&](const FrontierPoint& p) { return close(p.risk, risk_of(p.weights), 1e-12); });
+                                },
+                                "every point of the frontier");
+              })
         .test("CVaR-optimal weights (Rockafellar-Uryasev)",
               [](TestContext& t) {
                   // Single asset, 2 scenarios, beta 0.5 (worst-1-of-2 tail). Losses {-0.10, 0.20};

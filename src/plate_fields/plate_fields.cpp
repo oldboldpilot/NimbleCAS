@@ -4,6 +4,7 @@ module nimblecas.plate_fields;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simulation;
 import nimblecas.sparse_solvers;

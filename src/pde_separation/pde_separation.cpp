@@ -5,6 +5,7 @@ module nimblecas.pde_separation;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.expand;

@@ -5,6 +5,7 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.bigrational;
 import nimblecas.evalnum;

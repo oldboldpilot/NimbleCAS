@@ -5,6 +5,7 @@ module nimblecas.graph_polynomials;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.graph;
 

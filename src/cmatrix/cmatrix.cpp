@@ -8,6 +8,7 @@ module nimblecas.cmatrix;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;   // Rational (real/imag parts of a Complex)
 import nimblecas.complex;   // Complex — the entry type
 

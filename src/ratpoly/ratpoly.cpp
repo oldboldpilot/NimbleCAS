@@ -8,6 +8,7 @@ module nimblecas.ratpoly;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.polynomial;
 
 namespace nimblecas {

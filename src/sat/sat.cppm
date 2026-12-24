@@ -41,8 +41,6 @@ export module nimblecas.sat;
 
 import std;
 import nimblecas.core;
-import nimblecas.rng;
-import nimblecas.parallel;
 
 export namespace nimblecas {
 

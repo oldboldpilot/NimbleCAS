@@ -9,6 +9,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.statbase;
 import nimblecas.testing;
 import nimblecas.timeseries;

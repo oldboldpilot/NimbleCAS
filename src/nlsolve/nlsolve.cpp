@@ -5,6 +5,7 @@ module nimblecas.nlsolve;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.parallel;
 import nimblecas.plugin;
 import nimblecas.port.linear_solver;

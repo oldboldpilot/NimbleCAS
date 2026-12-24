@@ -34,7 +34,6 @@ export module nimblecas.bitcsp;
 import std;
 import nimblecas.core;
 import nimblecas.bitset;
-import nimblecas.parallel;
 
 export namespace nimblecas {
 

@@ -5,6 +5,7 @@ module nimblecas.projective_algebra;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.clifford_algebra;
 import nimblecas.clifford_versors;

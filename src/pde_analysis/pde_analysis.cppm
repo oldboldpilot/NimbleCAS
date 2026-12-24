@@ -20,7 +20,6 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.ratpoly;
-import nimblecas.bigrational;
 import nimblecas.bigmatrix;
 import nimblecas.tensor_algebra;
 import nimblecas.operator_theory;

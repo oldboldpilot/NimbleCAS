@@ -4,6 +4,7 @@ module nimblecas.chaos;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.odesolve;
 import nimblecas.discrete_maps;
 

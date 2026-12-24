@@ -29,7 +29,6 @@ export module nimblecas.yieldcurve;
 import std;
 import nimblecas.core;
 import nimblecas.finance;      // Date, DayCount, year_fraction — reused, not reinvented
-import nimblecas.bigrational;  // year_fraction returns Result<BigRational>; we take .to_double()
 
 export namespace nimblecas::yieldcurve {
 

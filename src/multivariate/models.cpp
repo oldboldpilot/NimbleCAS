@@ -4,6 +4,7 @@ module nimblecas.multivariate;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.statbase;
 
 namespace nimblecas {

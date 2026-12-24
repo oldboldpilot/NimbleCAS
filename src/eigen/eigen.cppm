@@ -24,7 +24,6 @@ import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
-import nimblecas.roots;
 
 export namespace nimblecas {
 

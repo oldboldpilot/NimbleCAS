@@ -4,6 +4,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.widefloat;
 import nimblecas.hypergeometric_functions;
 import nimblecas.coulomb_functions;

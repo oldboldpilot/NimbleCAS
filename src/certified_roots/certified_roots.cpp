@@ -5,6 +5,7 @@ module nimblecas.certified_roots;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.interval_arithmetic;
 import nimblecas.matrix_functions;
 

@@ -5,6 +5,7 @@ module nimblecas.sat;
 
 import std;
 import nimblecas.core;
+import nimblecas.parallel;
 
 namespace nimblecas {
 

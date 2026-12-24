@@ -7,6 +7,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.backtracking;
 import nimblecas.graph;
 import nimblecas.testing;

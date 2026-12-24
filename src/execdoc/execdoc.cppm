@@ -118,11 +118,6 @@ export module nimblecas.execdoc;
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.simplify;
-import nimblecas.diff;
-import nimblecas.latex;
-import nimblecas.reader;
-import nimblecas.graphics;
 import nimblecas.library;
 
 export namespace nimblecas::execdoc {

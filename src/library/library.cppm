@@ -20,7 +20,6 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.symbolic;
-import nimblecas.reader;
 import nimblecas.ratpoly;
 import nimblecas.bigratpoly;
 import nimblecas.matrix;
