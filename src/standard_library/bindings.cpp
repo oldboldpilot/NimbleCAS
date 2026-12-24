@@ -275,6 +275,7 @@ auto bind_riemann_theta(Library& library) -> void;
 auto bind_risch(Library& library) -> void;
 auto bind_riskextra(Library& library) -> void;
 auto bind_rng(Library& library) -> void;
+auto bind_robust_statistics(Library& library) -> void;
 auto bind_roots(Library& library) -> void;
 auto bind_roots_real_roots(Library& library) -> void;
 auto bind_rothstein(Library& library) -> void;
@@ -620,6 +621,7 @@ auto bind_all(Library& library) -> void {
     bind_risch(library);
     bind_riskextra(library);
     bind_rng(library);
+    bind_robust_statistics(library);
     bind_roots(library);
     bind_roots_real_roots(library);
     bind_rothstein(library);
