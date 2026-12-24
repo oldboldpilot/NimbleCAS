@@ -568,6 +568,7 @@ Variational & analytical mechanics (exact symbolic):
 | `nimblecas.regularisation` | [regularisation.md](reference/regularisation.md) | Kustaanheimo-Stiefel and Levi-Civita variables, the Sundman change of time, and perturbed propagation through close approaches and collisions. |
 | `nimblecas.orbit_families` | [orbit_families.md](reference/orbit_families.md) | Multiple shooting, continuation of periodic families with bifurcations, invariant tori and manifold connections in the restricted three-body problem |
 | `nimblecas.low_thrust` | [low_thrust.md](reference/low_thrust.md) | Low-thrust transfers: Q-law feedback and minimum-energy control by collocation |
+| `nimblecas.bounded_thrust` | [bounded_thrust.md](reference/bounded_thrust.md) | Transfers with an engine of bounded thrust: the least fuel in a given time and the least time, from the necessary conditions of Pontryagin. |
 | `nimblecas.celestial` | [celestial.md](reference/celestial.md) | Celestial mechanics / astrodynamics, composed from the engine: Kepler e-series (Bessel), equation of the centre, f and g, Stumpff, elements↔state, CR3BP (Jacobi, exact L4/L5, algebraic L1–L3, Routh), J2 averaging + Lagrange/Delaunay, Clohessy–Wiltshire STM, Δv crossovers as algebraic numbers, rigid-body spin stability, C++/LaTeX export. |
 
 Numerical methods & solvers:
