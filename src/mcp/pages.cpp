@@ -72,6 +72,9 @@ constexpr unsigned char page_backtracking[] = {
 constexpr unsigned char page_backward_sde[] = {
 #embed "../../docs/reference/backward_sde.md"
 };
+constexpr unsigned char page_ball_evaluation[] = {
+#embed "../../docs/reference/ball_evaluation.md"
+};
 constexpr unsigned char page_bandsolve[] = {
 #embed "../../docs/reference/bandsolve.md"
 };
@@ -384,6 +387,9 @@ constexpr unsigned char page_eigensolve[] = {
 constexpr unsigned char page_elementary[] = {
 #embed "../../docs/reference/elementary.md"
 };
+constexpr unsigned char page_elementary_tower[] = {
+#embed "../../docs/reference/elementary_tower.md"
+};
 constexpr unsigned char page_elliptic_functions[] = {
 #embed "../../docs/reference/elliptic_functions.md"
 };
@@ -656,6 +662,9 @@ constexpr unsigned char page_interpolation[] = {
 };
 constexpr unsigned char page_interval_arithmetic[] = {
 #embed "../../docs/reference/interval_arithmetic.md"
+};
+constexpr unsigned char page_interval_wavelets[] = {
+#embed "../../docs/reference/interval_wavelets.md"
 };
 constexpr unsigned char page_ipm[] = {
 #embed "../../docs/reference/ipm.md"
@@ -1158,6 +1167,9 @@ constexpr unsigned char page_riskextra[] = {
 constexpr unsigned char page_rng[] = {
 #embed "../../docs/reference/rng.md"
 };
+constexpr unsigned char page_robust_statistics[] = {
+#embed "../../docs/reference/robust_statistics.md"
+};
 constexpr unsigned char page_root_sums[] = {
 #embed "../../docs/reference/root_sums.md"
 };
@@ -1520,6 +1532,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/automata.md", .bytes = page_automata},
         {.path = "docs/reference/backtracking.md", .bytes = page_backtracking},
         {.path = "docs/reference/backward_sde.md", .bytes = page_backward_sde},
+        {.path = "docs/reference/ball_evaluation.md", .bytes = page_ball_evaluation},
         {.path = "docs/reference/bandsolve.md", .bytes = page_bandsolve},
         {.path = "docs/reference/bayes.md", .bytes = page_bayes},
         {.path = "docs/reference/bernoulli_polynomials.md", .bytes = page_bernoulli_polynomials},
@@ -1624,6 +1637,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/eigen.md", .bytes = page_eigen},
         {.path = "docs/reference/eigensolve.md", .bytes = page_eigensolve},
         {.path = "docs/reference/elementary.md", .bytes = page_elementary},
+        {.path = "docs/reference/elementary_tower.md", .bytes = page_elementary_tower},
         {.path = "docs/reference/elliptic_functions.md", .bytes = page_elliptic_functions},
         {.path = "docs/reference/elliptic_integrals.md", .bytes = page_elliptic_integrals},
         {.path = "docs/reference/entire_growth.md", .bytes = page_entire_growth},
@@ -1715,6 +1729,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/inteq.md", .bytes = page_inteq},
         {.path = "docs/reference/interpolation.md", .bytes = page_interpolation},
         {.path = "docs/reference/interval_arithmetic.md", .bytes = page_interval_arithmetic},
+        {.path = "docs/reference/interval_wavelets.md", .bytes = page_interval_wavelets},
         {.path = "docs/reference/ipm.md", .bytes = page_ipm},
         {.path = "docs/reference/jit.md", .bytes = page_jit},
         {.path = "docs/reference/jordan.md", .bytes = page_jordan},
@@ -1882,6 +1897,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/risch.md", .bytes = page_risch},
         {.path = "docs/reference/riskextra.md", .bytes = page_riskextra},
         {.path = "docs/reference/rng.md", .bytes = page_rng},
+        {.path = "docs/reference/robust_statistics.md", .bytes = page_robust_statistics},
         {.path = "docs/reference/root_sums.md", .bytes = page_root_sums},
         {.path = "docs/reference/roots.md", .bytes = page_roots},
         {.path = "docs/reference/rothstein.md", .bytes = page_rothstein},
