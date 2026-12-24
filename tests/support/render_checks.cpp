@@ -365,6 +365,106 @@ auto tikz_problem(std::string_view text) -> Problem {
     return depth == 0 ? Problem{} : Problem{"unbalanced braces"};
 }
 
+namespace {
+
+// The rows of a picture without their filters (PNG specification, section 9).
+auto unfiltered(std::string_view data, std::size_t width, std::size_t height, std::size_t step) -> std::optional<std::string> {
+    const std::size_t length = width * step;
+    if (data.size() != (length + 1) * height) {
+        return std::nullopt;
+    }
+    std::string out;
+    for (std::size_t y = 0; y < height; ++y) {
+        const std::string_view row = data.substr(y * (length + 1), length + 1);
+        const int kind = static_cast<unsigned char>(row.front());
+        const std::size_t start = out.size();
+        const auto known = [&](bool there, std::size_t at) { return there ? static_cast<int>(static_cast<unsigned char>(out.at(at))) : 0; };
+        for (std::size_t i = 0; i < length; ++i) {
+            const int left = known(i >= step, start + i - step);
+            const int above = known(y > 0, start + i - length);
+            const int corner = known(i >= step && y > 0, start + i - length - step);
+            const int guess = left + above - corner;
+            const int a = std::abs(guess - left);
+            const int b = std::abs(guess - above);
+            const int c = std::abs(guess - corner);
+            const int paeth = a <= b && a <= c ? left : b <= c ? above : corner;
+            const int base = kind == 0 ? 0 : kind == 1 ? left : kind == 2 ? above : kind == 3 ? (left + above) / 2 : paeth;
+            out.push_back(static_cast<char>(static_cast<unsigned char>((static_cast<unsigned char>(row.at(i + 1)) + base) & 0xFF)));
+        }
+        if (kind > 4) {
+            return std::nullopt;
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
+auto apng_frames(std::string_view bytes) -> std::optional<Played> {
+    if (png_problem(bytes)) {
+        return std::nullopt;  // the first picture alone must be a sound PNG
+    }
+    Played out;
+    std::uint32_t announced = 0;
+    std::uint32_t sequence = 0;
+    std::size_t step = 3;
+    Shown page;
+    struct Control {
+        std::uint32_t width, height, x, y;
+        double seconds;
+        bool over;
+    };
+    std::optional<Control> control;
+    for (std::size_t at = 8; at + 12 <= bytes.size();) {
+        const std::uint32_t length = big_endian(bytes, at);
+        const std::string_view type = bytes.substr(at + 4, 4);
+        const std::string_view body = bytes.substr(at + 8, length);
+        at += length + 12;
+        if (type == "IHDR") {
+            page = {big_endian(body, 0), big_endian(body, 4), {}, 0.0};
+            step = body.at(9) == 6 ? 4 : 3;
+            page.pixels.assign(std::size_t{4} * page.width * page.height, '\0');
+        } else if (type == "acTL") {
+            announced = big_endian(body, 0);
+            out.rounds = big_endian(body, 4);
+        } else if (type == "fcTL") {
+            if (body.size() != 26) {
+                return std::nullopt;
+            }
+            const std::uint32_t parts = big_endian(body, 20) >> 16U;
+            const std::uint32_t whole = big_endian(body, 20) & 0xFFFFU;
+            if (big_endian(body, 0) != sequence++ || body.at(24) != 0) {
+                return std::nullopt;
+            }
+            control = Control{big_endian(body, 4), big_endian(body, 8), big_endian(body, 12), big_endian(body, 16), static_cast<double>(parts) / (whole == 0 ? 100.0 : whole), body.at(25) == 1};
+            if (control->width == 0 || control->height == 0 || control->x + control->width > page.width || control->y + control->height > page.height || control->over) {
+                return std::nullopt;
+            }
+        } else if (type == "IDAT" || type == "fdAT") {
+            const bool later = type == "fdAT";
+            if (!control || (later && big_endian(body, 0) != sequence++)) {
+                return std::nullopt;
+            }
+            const auto rows = inflate(body.substr(later ? 4 : 0)).and_then([&](const std::string& raw) { return unfiltered(raw, control->width, control->height, step); });
+            if (!rows) {
+                return std::nullopt;
+            }
+            for (std::size_t i = 0; i < rows->size() / step; ++i) {
+                const std::size_t x = control->x + i % control->width;
+                const std::size_t y = control->y + i / control->width;
+                const std::size_t to = 4 * (y * page.width + x);
+                for (std::size_t c = 0; c < 4; ++c) {
+                    page.pixels.at(to + c) = c < step ? rows->at(i * step + c) : '\xFF';
+                }
+            }
+            page.seconds = control->seconds;
+            out.frames.push_back(page);
+            control.reset();
+        }
+    }
+    return out.frames.size() == announced && announced > 0 ? std::optional{std::move(out)} : std::nullopt;
+}
+
 auto golden_problem(const std::string& directory, const std::string& name, std::string_view bytes) -> Problem {
     const std::filesystem::path path = std::filesystem::path{directory} / name;
 // The MSVC library marks std::getenv deprecated in favour of a function no other platform has.

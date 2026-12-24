@@ -25,7 +25,7 @@ and the big-number modules. Exact series and Pade exponentials over the rational
 ## Conventions
 
 - `Matrix` holds exact rational entries. `ZMatrix` holds `std::complex<double>` entries, stored row by row.
-- A real input is a `ZMatrix` whose imaginary parts are zero. `to_real` takes the real part back out.
+- A real input is a `ZMatrix` whose imaginary parts are zero. `real_matrix` takes the real part back out.
 - `time` `t` is a real number. Its exact forms are functions of `t` with rational coefficients.
 
 ## Limits
@@ -51,7 +51,7 @@ and the big-number modules. Exact series and Pade exponentials over the rational
 | `ExponentialTerm` | One term t^power e^(alpha t) times the `kind` factor, times `coefficient` (a matrix). |
 | `ExponentialForm` | `rows`, `cols` and the `terms`. The terms are sorted by (alpha, beta, kind, power), with no repeated key and no zero coefficient, so equal functions compare equal. |
 | `LieTerm` | `word` (letters X and Y) and `coefficient` (a `BigRational`). It stands for coefficient times the bracket of the letters of the word. |
-| `ZMatrix` | `rows`, `cols`, `data` (row-major). |
+| `ZMatrix` | The complex matrix `DenseMatrix` of [`dense_matrix`](dense_matrix.md), which has its members: products, sums, adjoint, norms. |
 | `ComplexSchur` | `q` (unitary) and `t` (upper triangular), with A = q t q^H. |
 | `HermitianEigen` | `values` (ascending) and `vectors` (unitary). |
 | `Expm` | `value` (the exponential) and `squarings` (the number of squarings used). |
@@ -86,15 +86,9 @@ and the big-number modules. Exact series and Pade exponentials over the rational
 
 | Function | Result |
 | :--- | :--- |
-| `ZMatrix::zero(rows, cols)`, `ZMatrix::identity(n)` | The zero matrix and the identity. |
-| `ZMatrix::from_real(rows, cols, entries)` | A matrix from `rows * cols` finite real entries, row by row. |
-| `ZMatrix::from_complex(rows, cols, entries)` | A matrix from `rows * cols` complex entries, row by row. |
-| `times`, `plus`, `minus`, `scaled` | Product, sum, difference, and multiplication by a complex scalar. |
-| `adjoint`, `transposed`, `conjugate` | Conjugate transpose, transpose, and entrywise conjugate. |
-| `norm1`, `frobenius`, `is_finite` | The largest absolute column sum; the Frobenius norm; whether every entry is finite. |
-| `to_real(tolerance)` | The real parts. Refused with `domain_error` if an imaginary part exceeds `tolerance` times max(1, norm1()). |
-| `dense_solve(a, b)` | X with A X = B, by LU factorization with partial pivoting. A zero pivot gives `domain_error`. |
-| `complex_schur(a)` | The `ComplexSchur` factorization of a square matrix. |
+| `real_matrix(a, tolerance)` | The real parts as a `RealMatrix`. Refused with `domain_error` if an imaginary part exceeds `tolerance` times max(1, `a.norm1()`). |
+| `dense_solve(a, b)` | X with A X = B, by `solve_linear` of [`eigensolve`](eigensolve.md). A zero pivot gives `domain_error`. |
+| `complex_schur(a)` | The `ComplexSchur` factorization of a square matrix, by `schur_decomposition` of [`eigensolve`](eigensolve.md). |
 | `reorder_schur(s, select)` | Unitary swaps that bring the positions marked in `select` to the front. The order within the selected and within the other positions is kept. |
 | `hermitian_eigen(a)` | The eigen-decomposition of a Hermitian matrix, by the cyclic Jacobi method. `domain_error` unless `a` is Hermitian to rounding. |
 

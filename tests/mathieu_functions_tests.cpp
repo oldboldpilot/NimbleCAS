@@ -118,6 +118,50 @@ auto special_values(TestContext& t) -> void {
     t.expect(std::abs(mathieu_lambda(1.0 - 1e-9, 1.0).value_or(0.0) - mathieu_lambda(-1.0, 1.0).value_or(0.0)) < 1e-6, "lambda_nu from below");
 }
 
+// Another program in mpmath: eigenvectors followed from q = 0, the solutions of the inhomogeneous recurrence for fe and ge, and the
+// series 28.23.6 to 28.23.13 for the radial functions.
+auto complex_parameters(TestContext& t) -> void {
+    const Complex z{0.5, 0.25};
+    near(t, complex_mathieu_lambda(0, {1, 1}), {-0.17772172976989999266, -0.92482859467620669646}, "a_0");
+    near(t, complex_mathieu_lambda(0, {0, 2}), {2.1625583248894686805, -1.867493216171703122}, "a_0 on a cut");
+    near(t, complex_mathieu_lambda(-5, {40, 30}), {29.538031201437179841, -19.318962510347761266}, "b_5");
+    near(t, complex_mathieu_lambda(2.75, {-6, 5}), {13.256591063938200497, -5.3471177607002973133}, "lambda of order 2.75");
+    near(t, complex_mathieu_ce(0, {1, 1}, z), {0.36599665327217515555, -0.057018653131229305623}, "ce_0");
+    near(t, complex_mathieu_ce(2, {0, 2}, z), {0.80382337703437992204, -0.20405163394393539419}, "ce_2");
+    near(t, complex_mathieu_ce(3, {2.5, -6}, z), {0.060775110242044950887, -1.2742564629664026705}, "ce_3");
+    near(t, complex_mathieu_ce(10, {0, 60}, z), {1.1783641014914833236, -0.14662286494403693209}, "ce_10");
+    near(t, complex_mathieu_se(2, {0, -12}, z), {-1.599933588487436757, 0.95179558770995630392}, "se_2");
+    near(t, complex_mathieu_se(5, {40, 30}, z), {0.19097336397109447673, 0.055164916475706683417}, "se_5");
+    near(t, complex_mathieu_me(0.5, {1, 2}, z), {0.18571913115127664392, 0.24633261023529580033}, "me of order 0.5");
+    near(t, complex_mathieu_me(-1.25, {3, -1}, z), {1.2143324543559158076, 0.18137065573847689515}, "me of order -1.25");
+    near(t, complex_mathieu_me(2.75, {-6, 5}, z), {0.37698588871419921489, 0.4071348737985003155}, "me of order 2.75");
+    near(t, complex_mathieu_fe(0, {1, 1}, z), {1.2733593043054232513, 0.18003911385148075263}, "fe_0");
+    near(t, complex_mathieu_fe(0, {-2, 1}, z), {0.018222122539240099406, 0.14509836962096915768}, "fe_0 for Re q < 0");
+    near(t, complex_mathieu_fe(1, {-1, 2}, z), {-0.13552276477871782132, 0.27145477471111064214}, "fe_1");
+    near(t, complex_mathieu_fe(2, {4, -3}, z), {2.0215325918621014841, -0.77371175429303458231}, "fe_2");
+    near(t, complex_mathieu_ge(1, {2, 2}, z), {0.72117239377820433578, 0.26420950361604390456}, "ge_1");
+    near(t, complex_mathieu_ge(2, {-3, -2}, z), {-0.32340911578241068135, -0.26517707387378735234}, "ge_2");
+    near(t, complex_mathieu_ge(3, {0, 8}, z), {0.2082617348976607741, -0.39453483980128206614}, "ge_3");
+    const Complex w{0.75, -0.5};
+    near(t, complex_mathieu_mc(1, 0, {1, 0.5}, w), {0.0095799070034455478037, 0.13241974074022250752}, "Mc_0^(1)");
+    near(t, complex_mathieu_ms(1, 1, {1, 0.5}, w), {0.5491206386288660004, -0.013654917734655048763}, "Ms_1^(1)");
+    // For the kinds with Y the series converges as |cosh z|^(-2 k).
+    const Complex v{1.5, -0.5};
+    near(t, complex_mathieu_mc(1, 0, {1, 0.5}, v), {-0.17670561757732208232, -0.084016456358187696761}, "Mc_0^(1)");
+    near(t, complex_mathieu_mc(2, 1, {1.5, -1}, v), {128.89690359658282196, 92.381634355649842186}, "Mc_1^(2)");
+    near(t, complex_mathieu_mc(3, 2, {0.75, 1}, v), {0.016861641166790856088, 0.036773393661231293739}, "Mc_2^(3)");
+    near(t, complex_mathieu_mc(4, 3, {2, 2}, v), {3.9217629722287663919, -4.6551096089703106743}, "Mc_3^(4)");
+    near(t, complex_mathieu_ms(1, 1, {1, 0.5}, v), {-0.33048402712914558995, 0.048124364326987944485}, "Ms_1^(1)");
+    near(t, complex_mathieu_ms(2, 2, {1.5, -1}, v), {61.966900854140963638, -122.9930887737270838}, "Ms_2^(2)");
+    near(t, complex_mathieu_ms(3, 3, {0.5, 0.25}, v), {0.26446728864830028282, -0.76868974561598345279}, "Ms_3^(3)");
+    near(t, complex_mathieu_m(4, -4, {3, 0.5}, v), {0.0030943708940840428286, 0.00020595158729016095812}, "Ms_4^(4)");
+    // The real functions are the values on the axis.
+    t.expect(complex_mathieu_ce(2, 5.0, z) == mathieu_ce_of_order(2, 5.0, z) && complex_mathieu_ge(1, -2.0, z) == mathieu_ge(1, -2.0, z) && complex_mathieu_m(3, 0.5, 1.5, z) == mathieu_m(3, 0.5, 1.5, z), "real parameters");
+    const auto domain = std::unexpected(MathError::domain_error);
+    t.expect(complex_mathieu_mc(1, 0, {-1, 1}, z) == domain && complex_mathieu_m(1, 0.5, {0, 1}, z) == domain && complex_mathieu_se(0, {1, 1}, z) == domain && complex_mathieu_fe(-1, {1, 1}, z) == domain && complex_mathieu_lambda(1, {std::nan(""), 1}) == domain, "domains");
+    t.expect(complex_mathieu_ce(0, {0, 1.4687686137851}, z) == std::unexpected(MathError::not_implemented), "a branch point");
+}
+
 auto refusals(TestContext& t) -> void {
     const auto domain = std::unexpected(MathError::domain_error);
     const auto missing = std::unexpected(MathError::not_implemented);
@@ -145,6 +189,7 @@ auto main() -> int {
         .test("I and K", exponential)
         .test("joining factors", joining)
         .test("special values", special_values)
+        .test("complex parameters", complex_parameters)
         .test("refusals", refusals)
         .run();
 }

@@ -4,10 +4,12 @@
 module nimblecas.standard_library;
 
 import std;
+import nimblecas.dense_matrix;
 import nimblecas.matrix;
 import nimblecas.ratpoly;
 import nimblecas.ratpoly.rational;
 import nimblecas.library;
+import nimblecas.library.dense_matrix;
 import nimblecas.library.matrix;
 import nimblecas.library.rational;
 import nimblecas.library.ratpoly;
@@ -21,12 +23,24 @@ struct Conversion<nimblecas::BoundaryPoint> {
     static inline auto to(const nimblecas::BoundaryPoint& x) -> Value { return Value{Record{Field{"right_end", Conversion<std::remove_cvref_t<decltype(x.right_end)>>::to(x.right_end)}, Field{"order", Conversion<std::remove_cvref_t<decltype(x.order)>>::to(x.order)}}}; }
 };
 template <>
+struct Conversion<nimblecas::ContourValue> {
+    static inline auto to(const nimblecas::ContourValue& x) -> Value { return Value{Record{Field{"value", Conversion<std::remove_cvref_t<decltype(x.value)>>::to(x.value)}, Field{"change", Conversion<std::remove_cvref_t<decltype(x.change)>>::to(x.change)}, Field{"eigenvalues", Conversion<std::remove_cvref_t<decltype(x.eigenvalues)>>::to(x.eigenvalues)}}}; }
+};
+template <>
+struct Conversion<nimblecas::CosineFamily> {
+    static inline auto to(const nimblecas::CosineFamily& x) -> Value { return Value{Record{Field{"cosine", Conversion<std::remove_cvref_t<decltype(x.cosine)>>::to(x.cosine)}, Field{"sine", Conversion<std::remove_cvref_t<decltype(x.sine)>>::to(x.sine)}}}; }
+};
+template <>
 struct Conversion<nimblecas::FredholmData> {
     static inline auto to(const nimblecas::FredholmData& x) -> Value { return Value{Record{Field{"fredholm", Conversion<std::remove_cvref_t<decltype(x.fredholm)>>::to(x.fredholm)}, Field{"kernel", Conversion<std::remove_cvref_t<decltype(x.kernel)>>::to(x.kernel)}, Field{"cokernel", Conversion<std::remove_cvref_t<decltype(x.cokernel)>>::to(x.cokernel)}, Field{"index", Conversion<std::remove_cvref_t<decltype(x.index)>>::to(x.index)}}}; }
 };
 template <>
 struct Conversion<nimblecas::GenerationReport> {
     static inline auto to(const nimblecas::GenerationReport& x) -> Value { return Value{Record{Field{"generates", Conversion<std::remove_cvref_t<decltype(x.generates)>>::to(x.generates)}, Field{"contraction", Conversion<std::remove_cvref_t<decltype(x.contraction)>>::to(x.contraction)}, Field{"group", Conversion<std::remove_cvref_t<decltype(x.group)>>::to(x.group)}, Field{"analytic", Conversion<std::remove_cvref_t<decltype(x.analytic)>>::to(x.analytic)}, Field{"cosine", Conversion<std::remove_cvref_t<decltype(x.cosine)>>::to(x.cosine)}, Field{"bounded", Conversion<std::remove_cvref_t<decltype(x.bounded)>>::to(x.bounded)}, Field{"self_adjoint", Conversion<std::remove_cvref_t<decltype(x.self_adjoint)>>::to(x.self_adjoint)}, Field{"skew_adjoint", Conversion<std::remove_cvref_t<decltype(x.skew_adjoint)>>::to(x.skew_adjoint)}, Field{"compact_resolvent", Conversion<std::remove_cvref_t<decltype(x.compact_resolvent)>>::to(x.compact_resolvent)}}}; }
+};
+template <>
+struct Conversion<nimblecas::NumericalRangeSample> {
+    static inline auto to(const nimblecas::NumericalRangeSample& x) -> Value { return Value{Record{Field{"angle", Conversion<std::remove_cvref_t<decltype(x.angle)>>::to(x.angle)}, Field{"support", Conversion<std::remove_cvref_t<decltype(x.support)>>::to(x.support)}, Field{"point", Conversion<std::remove_cvref_t<decltype(x.point)>>::to(x.point)}}}; }
 };
 template <>
 struct Conversion<nimblecas::SpectrumShape> {
@@ -51,11 +65,19 @@ struct Conversion<nimblecas::OperatorSymbol> {
     static inline auto to(const nimblecas::OperatorSymbol& x) -> Value { return Value{Record{Field{"re", Conversion<std::remove_cvref_t<decltype(x.re)>>::to(x.re)}, Field{"im", Conversion<std::remove_cvref_t<decltype(x.im)>>::to(x.im)}}}; }
 };
 template <>
+struct Conversion<nimblecas::ProductFormula> {
+    static inline auto to(const nimblecas::ProductFormula& x) -> Value { return Value{Record{Field{"value", Conversion<std::remove_cvref_t<decltype(x.value)>>::to(x.value)}, Field{"error_bound", Conversion<std::remove_cvref_t<decltype(x.error_bound)>>::to(x.error_bound)}, Field{"order", Conversion<std::remove_cvref_t<decltype(x.order)>>::to(x.order)}}}; }
+};
+template <>
 struct Conversion<nimblecas::Proof> {
     static constexpr std::string_view name = "one of yes, no, undecided, as text";
     static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::Proof>>({{"yes", nimblecas::Proof::yes}, {"no", nimblecas::Proof::no}, {"undecided", nimblecas::Proof::undecided}});
     static inline auto from(const Value& v) -> std::optional<nimblecas::Proof> { return enumerator_from(v, table); }
     static inline auto to(nimblecas::Proof x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::RadiusEnclosure> {
+    static inline auto to(const nimblecas::RadiusEnclosure& x) -> Value { return Value{Record{Field{"lower", Conversion<std::remove_cvref_t<decltype(x.lower)>>::to(x.lower)}, Field{"upper", Conversion<std::remove_cvref_t<decltype(x.upper)>>::to(x.upper)}}}; }
 };
 template <>
 struct Conversion<nimblecas::StandardOperator> {
@@ -78,6 +100,16 @@ static auto bind_operator_theory_0(nimblecas::Library& library) -> void {
     library.add("operator_theory", "verify_standard_operator", [](const StandardOperator& a0) { return verify_standard_operator(a0); });
     library.add("operator_theory", "fredholm_data", [](const Matrix& a0) { return fredholm_data(a0); });
     library.add("operator_theory", "toeplitz_fredholm", [](const RationalPoly& a0, const std::int64_t& a1) { return toeplitz_fredholm(a0, a1); });
+    library.add("operator_theory", "lie_trotter_product", [](const ZMatrix& a0, const ZMatrix& a1, const double& a2, const std::int64_t& a3) { return lie_trotter_product(a0, a1, a2, a3); });
+    library.add("operator_theory", "strang_product", [](const ZMatrix& a0, const ZMatrix& a1, const double& a2, const std::int64_t& a3) { return strang_product(a0, a1, a2, a3); });
+    library.add("operator_theory", "semigroup_perturbation_bound", [](const ZMatrix& a0, const ZMatrix& a1, const double& a2) { return semigroup_perturbation_bound(a0, a1, a2); });
+    library.add("operator_theory", "fractional_power", [](const ZMatrix& a0, const double& a1) { return fractional_power(a0, a1); });
+    library.add("operator_theory", "subordinate_semigroup", [](const ZMatrix& a0, const double& a1, const double& a2) { return subordinate_semigroup(a0, a1, a2); });
+    library.add("operator_theory", "cosine_family", [](const ZMatrix& a0, const double& a1) { return cosine_family(a0, a1); });
+    library.add("operator_theory", "riesz_projection", [](const ZMatrix& a0, const std::complex<double>& a1, const double& a2, const std::size_t& a3) { return riesz_projection(a0, a1, a2, a3); });
+    library.add("operator_theory", "numerical_range", [](const ZMatrix& a0, const std::size_t& a1) { return numerical_range(a0, a1); });
+    library.add("operator_theory", "numerical_radius", [](const ZMatrix& a0, const std::size_t& a1) { return numerical_radius(a0, a1); });
+    library.add("operator_theory", "sector_angle", [](const ZMatrix& a0) { return sector_angle(a0); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

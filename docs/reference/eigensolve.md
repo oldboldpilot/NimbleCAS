@@ -71,7 +71,7 @@ over the rationals, [`krylov`](krylov.md).
 | `as_operator(a)` | The map x to A x, holding a copy of `a`. |
 | `real_map(f)` | A map applied to the real and imaginary parts of a vector separately, for a real operator `f`. |
 | `dense_problem(a)` or `dense_problem(a, b)` | An `EigenProblem` with every capability, by LU factorization. `hermitian` is decided from the entries. |
-| `solve_linear(a, b)` | The solution of A x = b by LU with partial pivoting. Division by zero if a pivot is zero. |
+| `solve_linear(a, b)` | The solution of A x = b by LU with partial pivoting, for a vector b or for each column of a matrix b. Division by zero if a pivot is zero. |
 | `solve_conditioned(a, b)` | The `ConditionedSolution`: the same solution, with its amplification estimated from eight further solves with random right sides. A singular matrix is seldom met as an exact zero pivot, so this is how to recognise one. |
 
 ### Dense eigenproblems and decompositions

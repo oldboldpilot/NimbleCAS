@@ -55,8 +55,8 @@ public:
         return static_cast<std::size_t>(std::llround(std::abs(next()) * 977.0)) % bound;
     }
     auto matrix(std::size_t m, std::size_t n, bool complex) -> ZMatrix {
-        ZMatrix a = ZMatrix::zero(m, n);
-        for (C& z : a.data) {
+        ZMatrix a(m, n);
+        for (C& z : a.entries()) {
             const double re = next();
             z = {re, complex ? next() : 0.0};
         }
@@ -69,7 +69,7 @@ private:
 };
 
 auto close(const ZMatrix& a, const ZMatrix& b, double tol = 1e-10) -> bool {
-    return a.rows == b.rows && a.cols == b.cols &&
+    return a.rows() == b.rows() && a.cols() == b.cols() &&
            a.minus(b).frobenius() <= tol * (1.0 + b.frobenius());
 }
 
@@ -79,7 +79,7 @@ auto unitary(const ZMatrix& q) -> bool {
 }
 
 auto diag(const std::vector<double>& d) -> ZMatrix {
-    ZMatrix m = ZMatrix::zero(d.size(), d.size());
+    ZMatrix m(d.size(), d.size());
     for (std::size_t i = 0; i < d.size(); ++i) {
         m(i, i) = d.at(i);
     }
@@ -203,7 +203,7 @@ auto cs(const Entries& v) -> fuzz::Verdict {
     const ZMatrix u2 = random_unitary(r, n);
     const ZMatrix v1 = random_unitary(r, n);
     const ZMatrix v2 = random_unitary(r, n);
-    ZMatrix q = ZMatrix::zero(2 * n, 2 * n);
+    ZMatrix q(2 * n, 2 * n);
     const std::array<ZMatrix, 4> blocks{u1.times(diag(c)).times(v1.adjoint()),
                                         u1.times(diag(s)).times(v2.adjoint()).scaled(-1.0),
                                         u2.times(diag(s)).times(v1.adjoint()),
@@ -244,7 +244,7 @@ auto gsvd(const Entries& v) -> fuzz::Verdict {
     ZMatrix a = r.matrix(m, n, r.below(2) == 0);
     const ZMatrix b = r.matrix(p, n, r.below(2) == 0);
     if (r.below(4) == 0) {
-        a = ZMatrix::zero(m, n);
+        a = ZMatrix(m, n);
     }
     const auto f = generalized_svd(a, b);
     if (!f) {
@@ -358,7 +358,7 @@ auto skew_and_williamson(const Entries& v) -> fuzz::Verdict {
     if (!w) {
         return "Williamson refused";
     }
-    ZMatrix j = ZMatrix::zero(2 * n, 2 * n);
+    ZMatrix j(2 * n, 2 * n);
     for (std::size_t i = 0; i < n; ++i) {
         j(i, n + i) = 1.0;
         j(n + i, i) = -1.0;
@@ -439,7 +439,7 @@ auto main() -> int {
                    }),
                    lists);
     suite.function("cs_decomposition", on([](const ZMatrix& a) {
-                       return cs_decomposition(a, a.rows / 2)
+                       return cs_decomposition(a, a.rows() / 2)
                            .transform([](const ThinCs& f) { return f.c; });
                    }),
                    lists);

@@ -11,7 +11,7 @@
 //              miss one, which is also not_implemented. Arithmetic that leaves int64 is overflow.
 //   Numerical  works on ZMatrix (std::complex<double>). Results are approximations: rounding and
 //              the conditioning of the problem limit their accuracy. A real input is a ZMatrix
-//              with zero imaginary parts; to_real() extracts a real result.
+//              with zero imaginary parts; real_matrix() extracts a real result.
 //
 // Numerical functions with a branch cut (square root, logarithm, p-th root, sign) decide in
 // floating point whether an eigenvalue lies on it. An eigenvalue, or the mean of a cluster of
@@ -22,6 +22,7 @@ export module nimblecas.matrix_functions;
 
 import std;
 import nimblecas.core;
+export import nimblecas.dense_matrix;
 import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 
@@ -96,52 +97,16 @@ struct ExponentialForm {
 
 inline constexpr std::size_t kMaxDenseDimension = 512;
 
-// A dense row-major matrix over std::complex<double>. data.size() == rows * cols.
-struct ZMatrix {
-    std::size_t rows{};
-    std::size_t cols{};
-    std::vector<std::complex<double>> data;
+// ZMatrix is DenseMatrix of nimblecas.dense_matrix. The real parts of its entries; domain_error if an imaginary
+// part exceeds tolerance * max(1, a.norm1()).
+[[nodiscard]] auto real_matrix(const ZMatrix& a, double tolerance = 1e-9) -> Result<RealMatrix>;
 
-    [[nodiscard]] auto operator==(const ZMatrix&) const -> bool = default;
-    [[nodiscard]] static auto zero(std::size_t rows, std::size_t cols) -> ZMatrix;
-    [[nodiscard]] static auto identity(std::size_t n) -> ZMatrix;
-    // Row-major entries; domain_error unless there are rows * cols finite ones.
-    [[nodiscard]] static auto from_real(std::size_t rows, std::size_t cols,
-                                        std::span<const double> entries) -> Result<ZMatrix>;
-    [[nodiscard]] static auto from_complex(std::size_t rows, std::size_t cols,
-                                           std::vector<std::complex<double>> entries)
-        -> Result<ZMatrix>;
-
-    // Precondition: i < rows and j < cols.
-    [[nodiscard]] auto operator()(std::size_t i, std::size_t j) const
-        -> const std::complex<double>& {
-        return data.at(i * cols + j);
-    }
-    [[nodiscard]] auto operator()(std::size_t i, std::size_t j) -> std::complex<double>& {
-        return data.at(i * cols + j);
-    }
-
-    // Preconditions: the shapes agree.
-    [[nodiscard]] auto times(const ZMatrix& o) const -> ZMatrix;
-    [[nodiscard]] auto plus(const ZMatrix& o) const -> ZMatrix;
-    [[nodiscard]] auto minus(const ZMatrix& o) const -> ZMatrix;
-    [[nodiscard]] auto scaled(std::complex<double> s) const -> ZMatrix;
-    [[nodiscard]] auto adjoint() const -> ZMatrix;    // conjugate transpose
-    [[nodiscard]] auto transposed() const -> ZMatrix;
-    [[nodiscard]] auto conjugate() const -> ZMatrix;
-    [[nodiscard]] auto norm1() const -> double;       // largest absolute column sum
-    [[nodiscard]] auto frobenius() const -> double;
-    [[nodiscard]] auto is_finite() const -> bool;
-    // The real parts; domain_error if an imaginary part exceeds tolerance * max(1, norm1()).
-    [[nodiscard]] auto to_real(double tolerance = 1e-9) const -> Result<std::vector<double>>;
-};
-
-// X with A X = B by LU with partial pivoting. A zero pivot is domain_error.
+// X with A X = B: solve_linear of nimblecas.eigensolve, but a zero pivot is domain_error.
 [[nodiscard]] auto dense_solve(const ZMatrix& a, const ZMatrix& b) -> Result<ZMatrix>;
 
 // --- Schur and Hermitian eigen forms -------------------------------------------
 
-// A = q t q^H with q unitary and t upper triangular.
+// A = q t q^H with q unitary and t upper triangular: schur_decomposition of nimblecas.eigensolve.
 struct ComplexSchur {
     ZMatrix q;
     ZMatrix t;

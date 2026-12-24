@@ -18,19 +18,19 @@ constexpr double pi = std::numbers::pi;
 template <class T>
 auto fail(MathError e = MathError::domain_error) -> Result<T> { return make_error<T>(e); }
 auto usable(const ZMatrix& a) -> bool {
-    return a.rows == a.cols && a.rows > 0 && a.rows <= kMaxDenseDimension && a.data.size() == a.rows * a.cols && a.is_finite();
+    return a.rows() == a.cols() && a.rows() > 0 && a.rows() <= kMaxDenseDimension && a.finite();
 }
 auto finite_matrix(ZMatrix a) -> Result<ZMatrix> {
-    return a.is_finite() ? Result<ZMatrix>{std::move(a)} : fail<ZMatrix>(MathError::overflow);
+    return a.finite() ? Result<ZMatrix>{std::move(a)} : fail<ZMatrix>(MathError::overflow);
 }
 auto exponential(const ZMatrix& a) -> Result<ZMatrix> {
-    if (!a.is_finite()) {
+    if (!a.finite()) {
         return fail<ZMatrix>(MathError::overflow);
     }
     return expm_pade13(a).and_then([](const Expm& e) { return finite_matrix(e.value); });
 }
 auto power(const ZMatrix& a, std::int64_t n) -> Result<ZMatrix> {
-    ZMatrix out = ZMatrix::identity(a.rows);
+    ZMatrix out = ZMatrix::identity(a.rows());
     ZMatrix square = a;
     for (auto k = static_cast<std::uint64_t>(n); k > 0; k >>= 1U) {
         if ((k & 1U) != 0) {
@@ -39,7 +39,7 @@ auto power(const ZMatrix& a, std::int64_t n) -> Result<ZMatrix> {
         if (k > 1) {
             square = square.times(square);
         }
-        if (!out.is_finite() || !square.is_finite()) {
+        if (!out.finite() || !square.finite()) {
             return fail<ZMatrix>(MathError::overflow);
         }
     }
@@ -47,7 +47,7 @@ auto power(const ZMatrix& a, std::int64_t n) -> Result<ZMatrix> {
 }
 auto commutator(const ZMatrix& a, const ZMatrix& b) -> ZMatrix { return a.times(b).minus(b.times(a)); }
 auto good_steps(double t, std::int64_t n) -> bool { return std::isfinite(t) && t >= 0 && n >= 1 && n <= 1'000'000; }
-auto good_pair(const ZMatrix& a, const ZMatrix& b) -> bool { return usable(a) && usable(b) && a.rows == b.rows; }
+auto good_pair(const ZMatrix& a, const ZMatrix& b) -> bool { return usable(a) && usable(b) && a.rows() == b.rows(); }
 auto with_bound(ZMatrix value, double bound, int order) -> Result<ProductFormula> {
     if (!std::isfinite(bound)) {
         return fail<ProductFormula>(MathError::overflow);
@@ -56,9 +56,9 @@ auto with_bound(ZMatrix value, double bound, int order) -> Result<ProductFormula
 }
 auto logarithmic_one_norm(const ZMatrix& a) -> double {
     double largest = -std::numeric_limits<double>::infinity();
-    for (std::size_t j = 0; j < a.cols; ++j) {
+    for (std::size_t j = 0; j < a.cols(); ++j) {
         double sum = a(j, j).real();
-        for (std::size_t i = 0; i < a.rows; ++i) {
+        for (std::size_t i = 0; i < a.rows(); ++i) {
             sum += i == j ? 0.0 : std::abs(a(i, j));
         }
         largest = std::max(largest, sum);
@@ -115,10 +115,10 @@ auto chernoff_defect(const OperatorFamily& f, const ZMatrix& a, double h) -> Res
         return fail<double>();
     }
     return f(h).and_then([&](const ZMatrix& step) -> Result<double> {
-        if (!usable(step) || step.rows != a.rows) {
+        if (!usable(step) || step.rows() != a.rows()) {
             return fail<double>();
         }
-        const double d = step.minus(ZMatrix::identity(a.rows)).scaled(1 / h).minus(a).norm1();
+        const double d = step.minus(ZMatrix::identity(a.rows())).scaled(1 / h).minus(a).norm1();
         return std::isfinite(d) ? Result<double>{d} : fail<double>(MathError::overflow);
     });
 }
@@ -149,13 +149,13 @@ auto subordinate_semigroup(const ZMatrix& a, double alpha, double t) -> Result<Z
 }
 
 auto cosine_family(const ZMatrix& a, double t) -> Result<CosineFamily> {
-    if (!usable(a) || a.rows > kMaxDenseDimension / 2 || !std::isfinite(t)) {
+    if (!usable(a) || a.rows() > kMaxDenseDimension / 2 || !std::isfinite(t)) {
         return fail<CosineFamily>();
     }
     // u'' = A u as a system of order 1 with u' scaled by s = sqrt|A|, which keeps the blocks of one size.
-    const std::size_t n = a.rows;
+    const std::size_t n = a.rows();
     const double s = std::max(std::sqrt(a.norm1()), 1.0);
-    ZMatrix block = ZMatrix::zero(2 * n, 2 * n);
+    ZMatrix block(2 * n, 2 * n);
     for (std::size_t i = 0; i < n; ++i) {
         block(i, i + n) = t * s;
         for (std::size_t j = 0; j < n; ++j) {
@@ -163,7 +163,7 @@ auto cosine_family(const ZMatrix& a, double t) -> Result<CosineFamily> {
         }
     }
     return exponential(block).transform([&](const ZMatrix& e) {
-        CosineFamily out{.cosine = ZMatrix::zero(n, n), .sine = ZMatrix::zero(n, n)};
+        CosineFamily out{.cosine = ZMatrix(n, n), .sine = ZMatrix(n, n)};
         for (std::size_t i = 0; i < n; ++i) {
             for (std::size_t j = 0; j < n; ++j) {
                 out.cosine(i, j) = e(i, j);
@@ -184,8 +184,8 @@ auto dunford_integral(const ZMatrix& a, const HolomorphicFunction& f, Complex ce
     if (!schur) {
         return fail<ContourValue>(schur.error());
     }
-    ContourValue out{.value = ZMatrix::zero(a.rows, a.rows)};
-    for (std::size_t i = 0; i < a.rows; ++i) {
+    ContourValue out{.value = ZMatrix(a.rows(), a.rows())};
+    for (std::size_t i = 0; i < a.rows(); ++i) {
         const double distance = std::abs(schur->t(i, i) - centre) / radius;
         if (!(std::abs(distance - 1) > 1e-6)) {
             return fail<ContourValue>();
@@ -195,13 +195,13 @@ auto dunford_integral(const ZMatrix& a, const HolomorphicFunction& f, Complex ce
     // Every second node makes the coarser rule. n is rounded up to an even number.
     const std::size_t nodes = n + n % 2;
     ZMatrix coarse = out.value;
-    const ZMatrix one = ZMatrix::identity(a.rows);
+    const ZMatrix one = ZMatrix::identity(a.rows());
     for (std::size_t k = 0; k < nodes; ++k) {
         const Complex e = std::polar(1.0, 2 * pi * static_cast<double>(k) / static_cast<double>(nodes));
         const Complex z = centre + radius * e;
         const Complex value = f(z);
         const auto term = dense_solve(one.scaled(z).minus(a), one.scaled(value * radius * e / static_cast<double>(nodes)));
-        if (!term || !term->is_finite()) {
+        if (!term || !term->finite()) {
             return fail<ContourValue>(term ? MathError::overflow : term.error());
         }
         out.value = out.value.plus(*term);
@@ -237,13 +237,13 @@ auto discretized(const IntegralKernel& kernel, double a, double b, std::size_t n
                 entries.emplace_back(u * kernel(x, y) * v);
             }
         }
-        return ZMatrix::from_complex(n, n, std::move(entries));
+        return ZMatrix::from_entries(n, n, std::move(entries));
     });
 }
 auto spectrum_of(const ZMatrix& a) -> Result<std::vector<Complex>> {
     return complex_schur(a).transform([](const ComplexSchur& s) {
         std::vector<Complex> out;
-        for (std::size_t i = 0; i < s.t.rows; ++i) {
+        for (std::size_t i = 0; i < s.t.rows(); ++i) {
             out.push_back(s.t(i, i));
         }
         return out;
@@ -284,7 +284,7 @@ auto numerical_range(const ZMatrix& a, std::size_t n) -> Result<std::vector<Nume
     }
     const double size = std::max(a.norm1(), std::numeric_limits<double>::min());
     const ZMatrix unit = a.scaled(1 / size);  // so that no product leaves the range
-    if (!unit.is_finite()) {
+    if (!unit.finite()) {
         return fail<std::vector<NumericalRangeSample>>(MathError::overflow);
     }
     std::vector<NumericalRangeSample> out;
@@ -296,9 +296,9 @@ auto numerical_range(const ZMatrix& a, std::size_t n) -> Result<std::vector<Nume
             return fail<std::vector<NumericalRangeSample>>(eigen.error());
         }
         // The last vector belongs to the largest eigenvalue.
-        ZMatrix v = ZMatrix::zero(a.rows, 1);
-        for (std::size_t i = 0; i < a.rows; ++i) {
-            v(i, 0) = eigen->vectors(i, a.rows - 1);
+        ZMatrix v(a.rows(), 1);
+        for (std::size_t i = 0; i < a.rows(); ++i) {
+            v(i, 0) = eigen->vectors(i, a.rows() - 1);
         }
         out.push_back({.angle = angle, .support = eigen->values.back() * size, .point = v.adjoint().times(unit).times(v)(0, 0) * size});
     }
@@ -320,18 +320,18 @@ auto sector_angle(const ZMatrix& a) -> Result<double> {
     }
     const double size = std::max(a.norm1(), std::numeric_limits<double>::min());
     const ZMatrix unit = a.scaled(-1 / size);
-    if (!unit.is_finite()) {
+    if (!unit.finite()) {
         return fail<double>(MathError::overflow);
     }
     // -A = H + i K. The tangent is the largest |x* K x| / x* H x, an eigenvalue of H^-1/2 K H^-1/2.
     const ZMatrix h = unit.plus(unit.adjoint()).scaled(0.5);
     const ZMatrix k = unit.minus(unit.adjoint()).scaled(Complex{0, -0.5});
     return hermitian_eigen(h).and_then([&](const HermitianEigen& e) -> Result<double> {
-        if (!(e.values.front() > 1e-14 * static_cast<double>(a.rows))) {
+        if (!(e.values.front() > 1e-14 * static_cast<double>(a.rows()))) {
             return fail<double>();
         }
         ZMatrix root = e.vectors;
-        for (std::size_t i = 0; i < a.rows; ++i) {
+        for (std::size_t i = 0; i < a.rows(); ++i) {
             for (std::size_t j = 0; const double v : e.values) {
                 root(i, j) /= std::sqrt(v);
                 ++j;

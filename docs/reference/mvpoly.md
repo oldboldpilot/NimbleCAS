@@ -27,7 +27,7 @@ returning.
 | Constant | Value | Applies to |
 | :--- | :--- | :--- |
 | `kMaxMvExponent` | `100'000` | `MvPoly::evaluate`: an exponent above this is `not_implemented`. A variable missing from the environment is `domain_error`. |
-| `kMaxMvGcdDegree` | `128` | `mvgcd`: a total degree above this in either input is `not_implemented`. |
+| `kMaxMvGcdDegree` | `128` | `mvgcd`: when the heuristic gcd (numbers of at most 20000 bits) and the modular one of Zippel fail, a total degree above this in either input is `not_implemented`. It is counted after a monomial is taken out of each input and x^s replaced by x where only powers of x^s are left in both, so that gcd(x^300 - 1, x^200 - 1) has degree 3. |
 | `kMaxMvDivisionWork` | `4'000'000` | `exact_divide`: more than this many terms touched is `not_implemented`. `divides` returns `false` in that case. |
 | `kMaxMvGcdWork` | `4'000'000` | `mvgcd`: more than this many term products is `not_implemented`. |
 | `kMaxMvProductWork` | `100'000` | `checked_multiply` and `checked_pow`: the budget of term pairs multiplied, counted over the whole power for `checked_pow`. Past it, `not_implemented`. |

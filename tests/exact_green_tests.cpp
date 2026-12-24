@@ -80,6 +80,11 @@ auto two_points(TestContext& t) -> void {
     beam.conditions[3].weights = {{}, all({"0", "0", "1"})};
     t.expect(one_piece(ode_green(beam), "x*(1 - s)*(2*s - s^2 - x^2)/6", "s*(1 - x)*(2*x - x^2 - s^2)/6"), "supported");
     t.with(ode_green(periodic_problem(op({"1", "0", "-1"}), e("0"), e("1"))), "periodic", [&](const OdeGreen& g) { t.expect(near(ode_green_value(g, {{"x", 0.9}, {"s", 0.2}}), std::cosh(0.2) / (2 * std::sinh(0.5))), "cosh(1/2 - |x - s|) / (2 sinh(1/2))"); });
+    // exp(20) stands beside exp(-20): doubles lose all digits of the smaller one, a proof does not.
+    const auto stiff = ode_green(dirichlet(op({"400", "0", "-1"}), "0", "1"));
+    t.expect(one_piece(stiff, "sinh(20*x)*sinh(20*(1 - s))/(20*sinh(20))", "sinh(20*s)*sinh(20*(1 - x))/(20*sinh(20))"), "-u'' + 400 u");
+    t.expect(proved(stiff), "the Green function of -u'' + 400 u is proved");
+    t.with(stiff, "stiff", [&](const OdeGreen& g) { t.expect(near(ode_green_value(g, {{"x", 0.3}, {"s", 0.6}}), std::sinh(6.0) * std::sinh(8.0) / (20 * std::sinh(20.0))), "its value"); });
     // Robin at the left end: u'(0) = h u(0).
     t.expect(one_piece(ode_green(separated_problem(op({"0", "0", "-1"}), e("0"), e("1"), {e("h"), e("-1")}, {e("1"), e("0")})), "(1 + h*x)*(1 - s)/(1 + h)", "(1 + h*s)*(1 - x)/(1 + h)"), "Robin");
     t.expect(refused(ode_green(neumann(op({"0", "0", "-1"}), "0", "1"))) && refused(ode_green(dirichlet(op({"0", "0", "-1"}), "0", "1"), std::nullopt, "x")), "refused");

@@ -108,6 +108,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.painleve_rational` | [painleve_rational.md](reference/painleve_rational.md) | Exact rational solutions of Painleve II and IV and their polynomials. |
 | `nimblecas.wide_linear_ode` | [wide_linear_ode.md](reference/wide_linear_ode.md) | Continuation of solutions of second-order linear equations with polynomial coefficients, in 512 bits. |
 | `nimblecas.wide_tridiagonal` | [wide_tridiagonal.md](reference/wide_tridiagonal.md) | Eigenvalues and eigenvectors of real tridiagonal matrices, in 512 bits. |
+| `nimblecas.wide_pencil` | [wide_pencil.md](reference/wide_pencil.md) | Eigenvalues of D + p M followed from p = 0 to a complex p, for the functions of DLMF 28 to 30 with complex parameters. |
 | `nimblecas.modular_functions` | [modular_functions.md](reference/modular_functions.md) | The elliptic modular function, Klein's invariant and Dedekind's eta function (DLMF 23.15). |
 | `nimblecas.eta_quotients` | [eta_quotients.md](reference/eta_quotients.md) | Eta quotients: weight, level, character, orders at the cusps, expansions. |
 | `nimblecas.hypergeometric_functions` | [hypergeometric_functions.md](reference/hypergeometric_functions.md) | Kummer, Tricomi and Gauss hypergeometric functions and convergent pFq with complex parameters, in 512 bits with error bounds (DLMF 13, 15, 16). |
@@ -171,6 +172,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.numerical_limits` | [numerical_limits.md](reference/numerical_limits.md) | Infinite sums and products, limits and derivatives of functions given as code. |
 | `nimblecas.oscillatory` | [oscillatory.md](reference/oscillatory.md) | Integrals of oscillating functions, whose cost does not grow with the frequency. |
 | `nimblecas.interval_arithmetic` | [interval_arithmetic.md](reference/interval_arithmetic.md) | Intervals of real numbers with outward rounding, and derivatives over them. |
+| `nimblecas.interval_wavelets` | [interval_wavelets.md](reference/interval_wavelets.md) | Orthogonal wavelets on an interval with the edge filters of Cohen, Daubechies and Vial: no periodization, n numbers to n coefficients, no details for polynomials up to the ends. |
 | `nimblecas.dense_matrix` | [dense_matrix.md](reference/dense_matrix.md) | The dense matrix of doubles or complex doubles that the numerical modules share: entries, rows, products, transposes. |
 | `nimblecas.dense_solvers` | [dense_solvers.md](reference/dense_solvers.md) | LU and Bunch-Kaufman with refinement, least squares of any rank, with constraints and bounds. |
 | `nimblecas.grid_interpolation` | [grid_interpolation.md](reference/grid_interpolation.md) | Interpolation on grids in one to six variables: linear, spline and monotone. |
@@ -193,6 +195,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.statbase` | [statbase.md](reference/statbase.md) | Real matrices, least squares, symmetric eigenvalues and tail probabilities for the statistics modules. |
 | `nimblecas.regression` | [regression.md](reference/regression.md) | Generalized linear models, analysis of variance, multiple comparisons, robust, quantile and penalized regression. |
 | `nimblecas.nonparametric` | [nonparametric.md](reference/nonparametric.md) | Rank tests, goodness of fit, exact tests, resampling, kernel density. |
+| `nimblecas.robust_statistics` | [robust_statistics.md](reference/robust_statistics.md) | Samples with outliers: trimmed means, Hodges-Lehmann, Huber's proposal 2, MAD, S_n, Q_n, medcouple, Yuen's test, minimum covariance determinant. |
 | `nimblecas.multivariate` | [multivariate.md](reference/multivariate.md) | Principal components, factor, canonical and discriminant analysis, MANOVA, clustering, mixtures, scaling. |
 | `nimblecas.timeseries` | [timeseries.md](reference/timeseries.md) | ARIMA by exact likelihood, GARCH, smoothing, unit root tests, vector autoregression, decomposition, structural models. |
 | `nimblecas.survival` | [survival.md](reference/survival.md) | Kaplan-Meier, log-rank, Cox, exponential and Weibull fits. |
@@ -233,6 +236,7 @@ The wide-arithmetic tower — lifting the `int64` overflow ceiling (`int64 Ratio
 | `nimblecas.field_propagators` | [field_propagators.md](reference/field_propagators.md) | Propagators of a free real scalar field: retarded, advanced, Feynman, Dyson, Wightman and Keldysh, in the vacuum and at a temperature. |
 | `nimblecas.matsubara_sums` | [matsubara_sums.md](reference/matsubara_sums.md) | Exact symbolic sums over the frequencies of Matsubara, by residues. |
 | `nimblecas.spectral_green` | [spectral_green.md](reference/spectral_green.md) | Green functions of many particles in equilibrium: spectral functions, densities of states, sums over frequencies, the components of Keldysh. |
+| `nimblecas.point_interactions` | [point_interactions.md](reference/point_interactions.md) | Delta potentials on the line and centers of range zero in the plane and in space: Green functions, T-matrix, levels, scattering, the kernel of time. |
 | `nimblecas.big_ball` | [big_ball.md](reference/big_ball.md) | Real numbers of any precision with a bound of their error, and the elementary functions of them. |
 | `nimblecas.big_complex` | [big_complex.md](reference/big_complex.md) | Complex numbers of any precision with a proved bound of their error: arithmetic, exponential, logarithm, roots, powers, sine and cosine of multiples of pi, roots of unity. |
 | `nimblecas.big_zeta` | [big_zeta.md](reference/big_zeta.md) | Gamma, log gamma, polygamma, and the zeta functions of Hurwitz (with derivatives), Riemann and Dirichlet, eta, beta, L-functions and the constants of Stieltjes, for complex arguments with any number of digits and a proved bound. |
@@ -339,7 +343,9 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.thermofluid` | [thermofluid.md](reference/thermofluid.md) | Thermofluid properties (ideal gases and mixtures, saturated water and steam, moist air, heat exchanger effectiveness) and lumped gas, water, tank and exchanger components on `nimblecas.simulation`; saturation only for water, no choking or condensation. |
 | `nimblecas.modelica` | [modelica.md](reference/modelica.md) | Import of a small stated subset of Modelica (connectors, models with parameters, variables, equations and `connect`) into `nimblecas.simulation` models; everything else is refused with its line. |
 | `nimblecas.tensor_algebra` | [tensor_algebra.md](reference/tensor_algebra.md) | Tensor fields of any rank: algebra, curvature, covariant and Lie derivatives, changes of coordinates, three-valued zero test. |
-| `nimblecas.zero_test` | [zero_test.md](reference/zero_test.md) | A three-valued (zero / nonzero / undecided) exact-or-rigorous zero test for expressions: a normal-form proof over the square-root, trigonometric and exponential tower (radicals canonicalised, multiple angles folded), a rigorous-enclosure proof of nonzero, and numerical evidence when undecided. |
+| `nimblecas.zero_test` | [zero_test.md](reference/zero_test.md) | Is an expression identically 0, on the line or on an interval? Zero and nonzero are proofs, by the field of the expression and by balls of up to 4096 bits; undecided says to how many digits, at how many points. |
+| `nimblecas.elementary_tower` | [elementary_tower.md](reference/elementary_tower.md) | Expressions as elements of a field in which all relations of exponentials, logarithms, circular functions, arctangents and roots are known, by the structure theorem of Risch. |
+| `nimblecas.ball_evaluation` | [ball_evaluation.md](reference/ball_evaluation.md) | The value of an expression at rational points or over an interval, with a proved bound of its error and any number of bits; the sign of a value close to 0. |
 | `nimblecas.diffgeom` | [diffgeom.md](reference/diffgeom.md) | Differential geometry of parametrized curves and surfaces. |
 | `nimblecas.angular_momentum` | [angular_momentum.md](reference/angular_momentum.md) | Exact Clebsch-Gordan, 3j, 6j and 9j coefficients, Gaunt integrals, rotation matrices, Lande factors. |
 | `nimblecas.quantum_states` | [quantum_states.md](reference/quantum_states.md) | Quantum states of finite dimension: density matrices, entropies, channels, entanglement measures, Lindblad evolution, fermions and bosons on modes, Dirac matrices and relativistic hydrogen. |
@@ -516,6 +522,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.charts` | [charts.md](reference/charts.md) | Charts of data: bars, waterfall, bubbles, rings, radar, ternary, fits, quantiles, densities, dendrograms, tables, calendars, prices, word clouds. |
 | `nimblecas.field_plots` | [field_plots.md](reference/field_plots.md) | Plots of vector fields and complex functions: stream lines, line integral convolution, moved nets, conformal nets, Mandelbrot and Julia sets. |
 | `nimblecas.control_plots` | [control_plots.md](reference/control_plots.md) | The figures of control theory: Bode plots with margins and asymptotes, Nyquist and Nichols plots, singular values, root loci with asymptotes and damping lines, poles and zeros; in continuous and discrete time. |
+| `nimblecas.animation` | [animation.md](reference/animation.md) | Figures that move: frames from a parameter, written as animated SVG or animated PNG, or as a sheet on one page. |
 | `nimblecas.diagram` | [diagram.md](reference/diagram.md) | Graph drawing under five layouts, expression trees, state machines, commutative, block, Feynman and circuit diagrams, Venn, Gantt, tree map and Sankey; DOT and Mermaid export. |
 | `nimblecas.draw` | [draw.md](reference/draw.md) | Plots and diagrams with plain arguments, such as plot(sin(x), x, 0, 10), callable from text, documents and the MCP server. |
 | `nimblecas.svgplot` | [svgplot.md](reference/svgplot.md) | In-core standalone SVG-string plotter (line/scatter/function; exact data → pixel mapping). |

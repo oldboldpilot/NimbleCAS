@@ -380,7 +380,9 @@ auto Value::to_string() const -> std::string {
             return e->to_string();
         }
         const auto g = get<Graphic>();
-        return g && g->scene ? std::format("graphic({}x{})", g->scene->width, g->scene->height) : "graphic()";
+        return !g || !g->scene ? std::string{"graphic()"}
+               : g->animation  ? std::format("animation({}x{}, {} frames)", g->scene->width, g->scene->height, g->animation->frames.size())
+                               : std::format("graphic({}x{})", g->scene->width, g->scene->height);
     };
     return std::visit(
         [&]<class T>(const T& x) -> std::string {
@@ -659,7 +661,12 @@ auto with_numbers(const Value& v) -> Value {
 
 }  // namespace
 
-auto Library::call(std::string_view name, std::span<const Value> arguments) const -> CallResult<Value> {
+auto Library::held(std::string_view name) const -> std::size_t {
+    const auto found = candidates(name);
+    return found.empty() ? 0 : std::ranges::max(found | std::views::transform([&](std::size_t i) { return functions_.at(i).held; }));
+}
+auto Library::call(std::string_view name, std::span<const Value> arguments) const -> CallResult<Value> { return call(name, arguments, {}); }
+auto Library::call(std::string_view name, std::span<const Value> arguments, const BoundNames& names) const -> CallResult<Value> {
     const auto unfit = [](std::string message) {
         return std::unexpected(CallError{MathError::domain_error, std::move(message), true});
     };
@@ -681,7 +688,9 @@ auto Library::call(std::string_view name, std::span<const Value> arguments) cons
     std::string problems;
     for (const std::size_t i : found) {
         const LibraryFunction& f = functions_.at(i);
-        auto result = f.options.empty() ? f.invoke(arguments) : f.invoke(arguments | std::views::transform([](const Value& one) { return with_numbers(one); }) | std::ranges::to<List>());
+        const List settled = f.options.empty() ? List(arguments.begin(), arguments.end())
+                                               : arguments | std::views::transform([](const Value& one) { return with_numbers(one); }) | std::ranges::to<List>();
+        auto result = f.invoke_held ? f.invoke_held(*this, names, settled) : f.invoke(settled);
         if (result) {
             return result;
         }
@@ -723,17 +732,24 @@ auto evaluate_text(const Library& library, std::string_view source, int depth, c
         return read_record(*body, [&](std::string_view item) { return evaluate_text(library, item, depth + 1, names); });
     }
     // The arguments of a call: those by name come last and become one value.
-    const auto given = [&](std::string_view body) -> CallResult<List> {
+    const auto given = [&](std::string_view function, std::string_view body) -> CallResult<List> {
         const auto items = split_items(body);
         if (!items) {
             return failure(MathError::syntax_error, "brackets or quotes do not match");
         }
         const auto first = std::ranges::find_if(*items, [](std::string_view item) { return split_name(item, '=').has_value(); });
-        if (first == items->end()) {
-            return evaluated(body);
-        }
-        return try_transform(std::ranges::subrange(items->begin(), first), [&](std::string_view item) { return evaluate_text(library, item, depth + 1, names); })
-            .and_then([&](List out) {
+        std::size_t held = library.held(function);
+        return try_transform(std::ranges::subrange(items->begin(), first), [&](std::string_view item) -> CallResult<Value> {
+                   if (held > 0) {
+                       --held;
+                       return Value{unquote(trim(item)).value_or(std::string{trim(item)})};
+                   }
+                   return evaluate_text(library, item, depth + 1, names);
+               })
+            .and_then([&](List out) -> CallResult<List> {
+                if (first == items->end()) {
+                    return out;
+                }
                 return try_fold(std::ranges::subrange(first, items->end()), NamedArguments{},
                                 [&](NamedArguments named, std::string_view item) -> CallResult<NamedArguments> {
                                     const auto parts = split_name(item, '=');
@@ -758,8 +774,8 @@ auto evaluate_text(const Library& library, std::string_view source, int depth, c
                                          text | std::views::take_while(is_name_char))));
     const auto body = inside(text.substr(name.size()), '(');
     if (!name.empty() && body && (library.contains(name) || name.contains('.'))) {
-        return given(*body).and_then([&](const List& arguments) -> CallResult<Value> {
-            auto result = library.call(name, arguments);
+        return given(name, *body).and_then([&](const List& arguments) -> CallResult<Value> {
+            auto result = library.call(name, arguments, names);
             const bool symbolic = std::ranges::any_of(arguments, [](const Value& v) { return v.get<Expr>().has_value(); });
             if (result || !result.error().unfit || !symbolic || name.contains('.')) {
                 return result;
@@ -826,7 +842,7 @@ auto evaluate_expression(const Library& library, const Expr& e, const Library::N
                     }
                     arguments.push_back(std::move(*value));
                 }
-                auto result = library.call(node.name, arguments);
+                auto result = library.call(node.name, arguments, names);
                 if (result || !result.error().unfit) {
                     return result;
                 }

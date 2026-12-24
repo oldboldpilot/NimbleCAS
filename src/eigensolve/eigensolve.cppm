@@ -93,6 +93,8 @@ struct EigenSpectrum {
 [[nodiscard]] auto dense_problem(DenseMatrix a, DenseMatrix b) -> Result<EigenProblem>;
 // The solution of A x = b by LU with partial pivoting. division_by_zero if a pivot is zero.
 [[nodiscard]] auto solve_linear(const DenseMatrix& a, std::span<const ComplexDouble> b) -> Result<ComplexVector>;
+// The same for each column of b.
+[[nodiscard]] auto solve_linear(const DenseMatrix& a, const DenseMatrix& b) -> Result<DenseMatrix>;
 
 struct ConditionedSolution {
     ComplexVector x;

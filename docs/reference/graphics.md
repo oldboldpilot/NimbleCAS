@@ -77,6 +77,7 @@ clip (a rectangle outside which nothing is drawn).
 | `Element` | One element: one of the shapes above. |
 | `Scene` | A page with `width`, `height`, an optional `background`, a `title` (the accessible name; not drawn) and `elements`. |
 | `Scene::add(shape)` | Appends a shape, a group or any element. Returns the scene. |
+| `Timing`, `Animation` | Scenes of one size that are shown one after the other, and how: the `seconds` of one run, `loop`, `back_and_forth`. [`nimblecas.animation`](animation.md) makes and writes them. |
 | `Spot` | A point in hundredths of a pixel, as integers `x` and `y`. |
 | `FlatStep` | One step of a flattened path, with its end and control points as `Spot` values. |
 | `PathItem` | A flattened path: its `steps` (the first one is a move) and its `style`, with width and dashes in page pixels. |
@@ -98,6 +99,7 @@ clip (a rectangle outside which nothing is drawn).
 | `rasterize(scene, scale)` | The scene as a `Bitmap`. `scale` is the number of bitmap pixels for each page pixel, from 0.1 to 8 (default 1). Without a background the picture is transparent. |
 | `to_png(scene, scale)` | The scene as PNG file bytes, with the same `scale` as `rasterize`. |
 | `encode_png(bitmap)` | PNG file bytes for a `Bitmap`. |
+| `png_rows(bitmap, alpha)`, `png_chunk(type, data)` | The parts of a PNG file, for formats made of them: the compressed rows, RGBA or without `alpha` RGB, and a chunk with its length and check sum. |
 | `zlib_compress(bytes)` | A zlib stream (RFC 1950) of one DEFLATE block with fixed Huffman codes. |
 | `base64(bytes)` | The base-64 text of the bytes. |
 

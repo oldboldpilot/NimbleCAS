@@ -5,7 +5,6 @@ nimblecas.big_elementary nimblecas.bigfloat its functions take and give BigFloat
 nimblecas.bigfloat nimblecas.bigint the mantissa is a BigInt
 nimblecas.bigrational nimblecas.bigint numerator and denominator are BigInt, as members and as results
 nimblecas.clifford_algebra nimblecas.hypercomplex.signature an algebra is made from a Signature; that interface is this one struct and imports nothing
-nimblecas.collocation nimblecas.dense_matrix its functions take and give this matrix; that interface is this one type and imports only core
 nimblecas.collocation nimblecas.quadrature to split (goes with the one dense matrix type, BL-044)
 nimblecas.complex_expressions nimblecas.tensor_algebra.zero its functions give a Proof; that interface knows no tensors
 nimblecas.distributions nimblecas.rng every distribution draws with a member function, a virtual one, that takes an Rng

@@ -415,7 +415,19 @@ auto solves_and_determinant(const Case& c) -> fuzz::Verdict {
     if (!(r <= 1e-9 * (1.0 + size_of(a) * length(*x)))) {
         return std::format("A x - b = {}", r);
     }
-    return fuzz::pass();
+    // Several right sides at once: b, a column of A and a unit vector.
+    DenseMatrix sides(c.n, 3);
+    for (std::size_t i = 0; i < c.n; ++i) {
+        sides(i, 0) = b[i];
+        sides(i, 1) = a(i, 0);
+        sides(i, 2) = i + 1 == c.n ? 1.0 : 0.0;
+    }
+    return solve_linear(a, sides)
+        .transform([&](const DenseMatrix& all) {
+            const double missed = a.times(all).minus(sides).frobenius();
+            return missed <= 1e-9 * (1.0 + size_of(a) * all.frobenius()) ? fuzz::pass() : fuzz::Verdict{std::format("A X - B = {}", missed)};
+        })
+        .value_or("only one right side is solved");
 }
 
 auto svd_reconstructs(const Case& c) -> fuzz::Verdict {

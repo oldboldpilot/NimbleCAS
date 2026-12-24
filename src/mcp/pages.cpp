@@ -36,6 +36,9 @@ constexpr unsigned char page_analytics[] = {
 constexpr unsigned char page_angular_momentum[] = {
 #embed "../../docs/reference/angular_momentum.md"
 };
+constexpr unsigned char page_animation[] = {
+#embed "../../docs/reference/animation.md"
+};
 constexpr unsigned char page_appell_functions[] = {
 #embed "../../docs/reference/appell_functions.md"
 };
@@ -68,6 +71,9 @@ constexpr unsigned char page_backtracking[] = {
 };
 constexpr unsigned char page_backward_sde[] = {
 #embed "../../docs/reference/backward_sde.md"
+};
+constexpr unsigned char page_ball_evaluation[] = {
+#embed "../../docs/reference/ball_evaluation.md"
 };
 constexpr unsigned char page_bandsolve[] = {
 #embed "../../docs/reference/bandsolve.md"
@@ -381,6 +387,9 @@ constexpr unsigned char page_eigensolve[] = {
 constexpr unsigned char page_elementary[] = {
 #embed "../../docs/reference/elementary.md"
 };
+constexpr unsigned char page_elementary_tower[] = {
+#embed "../../docs/reference/elementary_tower.md"
+};
 constexpr unsigned char page_elliptic_functions[] = {
 #embed "../../docs/reference/elliptic_functions.md"
 };
@@ -653,6 +662,9 @@ constexpr unsigned char page_interpolation[] = {
 };
 constexpr unsigned char page_interval_arithmetic[] = {
 #embed "../../docs/reference/interval_arithmetic.md"
+};
+constexpr unsigned char page_interval_wavelets[] = {
+#embed "../../docs/reference/interval_wavelets.md"
 };
 constexpr unsigned char page_ipm[] = {
 #embed "../../docs/reference/ipm.md"
@@ -1011,6 +1023,9 @@ constexpr unsigned char page_plot[] = {
 constexpr unsigned char page_plugin[] = {
 #embed "../../docs/reference/plugin.md"
 };
+constexpr unsigned char page_point_interactions[] = {
+#embed "../../docs/reference/point_interactions.md"
+};
 constexpr unsigned char page_polyexpr[] = {
 #embed "../../docs/reference/polyexpr.md"
 };
@@ -1154,6 +1169,9 @@ constexpr unsigned char page_riskextra[] = {
 };
 constexpr unsigned char page_rng[] = {
 #embed "../../docs/reference/rng.md"
+};
+constexpr unsigned char page_robust_statistics[] = {
+#embed "../../docs/reference/robust_statistics.md"
 };
 constexpr unsigned char page_root_sums[] = {
 #embed "../../docs/reference/root_sums.md"
@@ -1440,6 +1458,9 @@ constexpr unsigned char page_weyl_algebra[] = {
 constexpr unsigned char page_wide_linear_ode[] = {
 #embed "../../docs/reference/wide_linear_ode.md"
 };
+constexpr unsigned char page_wide_pencil[] = {
+#embed "../../docs/reference/wide_pencil.md"
+};
 constexpr unsigned char page_wide_tridiagonal[] = {
 #embed "../../docs/reference/wide_tridiagonal.md"
 };
@@ -1505,6 +1526,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/analytic_continuation.md", .bytes = page_analytic_continuation},
         {.path = "docs/reference/analytics.md", .bytes = page_analytics},
         {.path = "docs/reference/angular_momentum.md", .bytes = page_angular_momentum},
+        {.path = "docs/reference/animation.md", .bytes = page_animation},
         {.path = "docs/reference/appell_functions.md", .bytes = page_appell_functions},
         {.path = "docs/reference/argument_readers.md", .bytes = page_argument_readers},
         {.path = "docs/reference/arithmetic_algorithms.md", .bytes = page_arithmetic_algorithms},
@@ -1516,6 +1538,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/automata.md", .bytes = page_automata},
         {.path = "docs/reference/backtracking.md", .bytes = page_backtracking},
         {.path = "docs/reference/backward_sde.md", .bytes = page_backward_sde},
+        {.path = "docs/reference/ball_evaluation.md", .bytes = page_ball_evaluation},
         {.path = "docs/reference/bandsolve.md", .bytes = page_bandsolve},
         {.path = "docs/reference/bayes.md", .bytes = page_bayes},
         {.path = "docs/reference/bernoulli_polynomials.md", .bytes = page_bernoulli_polynomials},
@@ -1620,6 +1643,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/eigen.md", .bytes = page_eigen},
         {.path = "docs/reference/eigensolve.md", .bytes = page_eigensolve},
         {.path = "docs/reference/elementary.md", .bytes = page_elementary},
+        {.path = "docs/reference/elementary_tower.md", .bytes = page_elementary_tower},
         {.path = "docs/reference/elliptic_functions.md", .bytes = page_elliptic_functions},
         {.path = "docs/reference/elliptic_integrals.md", .bytes = page_elliptic_integrals},
         {.path = "docs/reference/entire_growth.md", .bytes = page_entire_growth},
@@ -1711,6 +1735,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/inteq.md", .bytes = page_inteq},
         {.path = "docs/reference/interpolation.md", .bytes = page_interpolation},
         {.path = "docs/reference/interval_arithmetic.md", .bytes = page_interval_arithmetic},
+        {.path = "docs/reference/interval_wavelets.md", .bytes = page_interval_wavelets},
         {.path = "docs/reference/ipm.md", .bytes = page_ipm},
         {.path = "docs/reference/jit.md", .bytes = page_jit},
         {.path = "docs/reference/jordan.md", .bytes = page_jordan},
@@ -1830,6 +1855,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/plate_fields.md", .bytes = page_plate_fields},
         {.path = "docs/reference/plot.md", .bytes = page_plot},
         {.path = "docs/reference/plugin.md", .bytes = page_plugin},
+        {.path = "docs/reference/point_interactions.md", .bytes = page_point_interactions},
         {.path = "docs/reference/polyexpr.md", .bytes = page_polyexpr},
         {.path = "docs/reference/polygon_geometry.md", .bytes = page_polygon_geometry},
         {.path = "docs/reference/polyhedra.md", .bytes = page_polyhedra},
@@ -1878,6 +1904,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/risch.md", .bytes = page_risch},
         {.path = "docs/reference/riskextra.md", .bytes = page_riskextra},
         {.path = "docs/reference/rng.md", .bytes = page_rng},
+        {.path = "docs/reference/robust_statistics.md", .bytes = page_robust_statistics},
         {.path = "docs/reference/root_sums.md", .bytes = page_root_sums},
         {.path = "docs/reference/roots.md", .bytes = page_roots},
         {.path = "docs/reference/rothstein.md", .bytes = page_rothstein},
@@ -1973,6 +2000,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/webkernel.md", .bytes = page_webkernel},
         {.path = "docs/reference/weyl_algebra.md", .bytes = page_weyl_algebra},
         {.path = "docs/reference/wide_linear_ode.md", .bytes = page_wide_linear_ode},
+        {.path = "docs/reference/wide_pencil.md", .bytes = page_wide_pencil},
         {.path = "docs/reference/wide_tridiagonal.md", .bytes = page_wide_tridiagonal},
         {.path = "docs/reference/widefloat.md", .bytes = page_widefloat},
         {.path = "docs/reference/yieldcurve.md", .bytes = page_yieldcurve},
