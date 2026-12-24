@@ -101,7 +101,7 @@ struct RqmcResult {
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `rqmc_integrate` | `[[nodiscard]] auto rqmc_integrate(const ScalarField& f, std::size_t dimension, std::uint64_t N, std::uint64_t replications, std::uint64_t seed) -> Result<RqmcResult>` | For each replication a uniform random shift `s ∈ [0,1)^d` (drawn from an `Rng` child stream `base.split(r)`) is added mod 1 to every Halton point, then `f` is averaged. Each replication is an **unbiased** estimator of `∫ f`, so the mean over replications is unbiased and their spread yields the standard error (Bessel-corrected variance, divided by `replications`). `domain_error` if `dimension == 0`, `N == 0`, `replications < 2`, `dimension > 100000`, or `N × dimension × replications` exceeds 2^40; `not_implemented` when the coordinate limit is exceeded. |
+| `rqmc_integrate` | `[[nodiscard]] auto rqmc_integrate(const ScalarField& f, std::size_t dimension, std::uint64_t N, std::uint64_t replications, std::uint64_t seed) -> Result<RqmcResult>` | For each replication a uniform random shift `s ∈ [0,1)^d` (drawn from an `Rng` child stream `base.split(r)`) is added mod 1 to every Halton point, then `f` is averaged. Each replication is an **unbiased** estimator of `∫ f`, so the mean over replications is unbiased and their spread yields the standard error (Bessel-corrected variance, divided by `replications`). `domain_error` if `dimension == 0`, `N == 0` or `replications < 2`; `not_implemented` if `dimension > 100000` or `N × dimension × replications` exceeds 2^40. |
 
 ## Parallel and distributed RQMC
 
