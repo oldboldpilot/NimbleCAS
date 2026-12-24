@@ -7,14 +7,11 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigalgnum;
 import nimblecas.bigalgpoly;
 import nimblecas.bigratpoly;
-import nimblecas.ratpoly;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
 
 using namespace nimblecas;
 

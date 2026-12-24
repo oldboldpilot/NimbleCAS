@@ -14,7 +14,6 @@ export module nimblecas.graph;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 
 export namespace nimblecas {
 
@@ -263,9 +262,6 @@ struct Clique {
     -> Result<Clique>;
 
 // --- Counting and isomorphism ------------------------------------------------
-// Kirchhoff's theorem, exact. Undirected only; parallel edges give different trees; weights are
-// ignored. domain_error without vertices; not_implemented above 128 vertices.
-[[nodiscard]] auto spanning_tree_count(const Graph& g) -> Result<BigInt>;
 
 // Coefficients of the chromatic polynomial, constant term first, n + 1 of them (all zero for a
 // graph with a self-loop). Undirected only; not_implemented above 10 vertices.

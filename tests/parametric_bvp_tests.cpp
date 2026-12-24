@@ -4,7 +4,6 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.odesolve;
 import nimblecas.parametric_bvp;
 import nimblecas.testing;
 

@@ -5,10 +5,11 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.evalnum;
 import nimblecas.expr_operators;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 import nimblecas.complex_expressions;
 
 using namespace nimblecas;

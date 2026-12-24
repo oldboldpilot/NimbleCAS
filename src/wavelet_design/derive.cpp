@@ -5,7 +5,6 @@ module nimblecas.wavelet_design;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.numeigen;
 

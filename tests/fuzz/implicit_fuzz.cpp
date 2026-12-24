@@ -7,12 +7,12 @@
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigpowerseries;
 import nimblecas.evalnum;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
+import nimblecas.fuzz_exact.symbolic;
 import nimblecas.implicit;
 import nimblecas.symbolic;
 

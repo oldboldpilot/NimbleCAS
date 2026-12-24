@@ -17,7 +17,6 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;
-import nimblecas.simplify;
 import nimblecas.diff;
 import nimblecas.expand;
 import nimblecas.pde;

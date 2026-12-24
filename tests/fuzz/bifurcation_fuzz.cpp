@@ -5,7 +5,6 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.fuzz;
-import nimblecas.floquet;
 import nimblecas.bifurcation;
 
 using namespace nimblecas;

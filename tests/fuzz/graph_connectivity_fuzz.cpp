@@ -11,7 +11,6 @@ import nimblecas.fuzz_graphs;
 import nimblecas.graph;
 import nimblecas.graph_algorithms;
 import nimblecas.graph_connectivity;
-import nimblecas.graph_operations;
 
 using namespace nimblecas;
 using namespace nimblecas::graph_connectivity;

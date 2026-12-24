@@ -5,10 +5,10 @@ module nimblecas.dynamics;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.bigrational;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 import nimblecas.bigeigen;
 
 namespace nimblecas {
@@ -48,7 +48,7 @@ auto routh_count(const std::vector<BigRational>& ascending) -> RouthCount {
 }  // namespace
 
 auto routh_rhp_count(const Matrix& a) -> Result<RouthCount> {
-    return BigMatrix::from_matrix(a)
+    return to_bigmatrix(a)
         .and_then([](const BigMatrix& big) { return characteristic_polynomial(big); })
         .transform(routh_count);
 }
@@ -68,7 +68,7 @@ auto classify_equilibrium(const Matrix& a) -> Result<std::string> {
 
     const auto answer = [](std::string_view text) { return Result<std::string>{std::string{text}}; };
     using Eigenvalues = std::vector<std::pair<BigRational, std::int64_t>>;
-    return BigMatrix::from_matrix(a)
+    return to_bigmatrix(a)
         .and_then([](const BigMatrix& big) { return rational_eigenvalues(big); })
         .and_then([&](const Eigenvalues& eigenvalues) -> Result<std::string> {
             // Do the rational eigenvalues account for the whole spectrum (multiplicities sum to n)?

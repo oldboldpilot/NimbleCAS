@@ -9,7 +9,7 @@ import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.ztransform;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 
 using namespace nimblecas;
 

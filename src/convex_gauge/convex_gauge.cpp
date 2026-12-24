@@ -13,6 +13,7 @@ import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.lp;
 import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 import nimblecas.complex_expressions;
 
 namespace nimblecas {

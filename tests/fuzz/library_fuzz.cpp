@@ -6,13 +6,17 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.symbolic;
-import nimblecas.ratpoly;
 import nimblecas.bigratpoly;
-import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.library.bigmatrix;
+import nimblecas.library.bigrational;
+import nimblecas.library.bigratpoly;
+import nimblecas.library.symbolic;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
+import nimblecas.fuzz_exact.bigratpoly;
+import nimblecas.fuzz_exact.symbolic;
 
 using namespace nimblecas;
 
@@ -89,8 +93,12 @@ auto numbers(const BigRational& q, std::int64_t n, std::uint64_t u, double x) ->
     if (as_double(Value{q}) != q.to_double() || exact_number(Value{x}) || exact_number(to_value(q)) != q) {
         return "as_double or exact_number";
     }
-    if (Value{q}.get<BigRational>() != q || Value{q}.get<double>() || std::get<BigRational>(Value{q}.storage()) != q) {
-        return "get or storage";
+    if (Value{q}.get<BigRational>() != q || Value{q}.get<double>() || Value{q}.holds() != ValueKind::exact) {
+        return "get or holds";
+    }
+    if (integer_digits(integer_value(n)) != std::to_string(n) || integer_digits(natural_value(u)) != std::to_string(u) ||
+        integer_digits(Value{q}).has_value() != q.is_integer() || integer_digits(Value{x})) {
+        return "the digits of an integer";
     }
     // An integer converts exactly when it is in the range of the type.
     const auto small = Conversion<std::int8_t>::from(Conversion<std::int64_t>::to(n));
@@ -175,6 +183,9 @@ auto main() -> int {
         .law("Library::evaluate: brackets, quotes and signs", dense_text, seeds)
         .function("to_value", numbers, exact, Arbitrary<std::int64_t>::make(), seeds, Arbitrary<double>::make())
         .function("exact_number", numbers, exact, integers(-200, 200), seeds, Arbitrary<double>::make())
+        .function("integer_digits", numbers, exact, Arbitrary<std::int64_t>::make(), seeds, Arbitrary<double>::make())
+        .function("integer_value", numbers, exact, Arbitrary<std::int64_t>::make(), seeds, Arbitrary<double>::make())
+        .function("natural_value", numbers, exact, integers(-200, 200), seeds, Arbitrary<double>::make())
         .function("as_double", numbers, exact, integers(-200, 200), seeds, Arbitrary<double>::make())
         .function("as_expression", expression, Arbitrary<Expr>::make())
         .law("Conversion: polynomials, lists and matrices", containers, Arbitrary<BigRationalPoly>::make(),

@@ -24,6 +24,8 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_bigeigen.cpp
   src/standard_library/bind_bigfactor.cpp
   src/standard_library/bind_bigfrobenius.cpp
+  src/standard_library/bind_bigmatrix_matrix.cpp
+  src/standard_library/bind_bigratpoly_ratpoly.cpp
   src/standard_library/bind_bigresultant.cpp
   src/standard_library/bind_bigsplitfield.cpp
   src/standard_library/bind_bitcsp.cpp
@@ -83,6 +85,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_expand.cpp
   src/standard_library/bind_experiment.cpp
   src/standard_library/bind_expr_operators.cpp
+  src/standard_library/bind_expr_operators_exact.cpp
   src/standard_library/bind_expression_ratio.cpp
   src/standard_library/bind_extrapolation.cpp
   src/standard_library/bind_extremal_combinatorics.cpp
@@ -152,6 +155,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mathieu_functions.cpp
   src/standard_library/bind_matrix_argument_functions.cpp
   src/standard_library/bind_matrix_functions.cpp
+  src/standard_library/bind_matrix_functions_lie.cpp
   src/standard_library/bind_matstruct.cpp
   src/standard_library/bind_maxsat.cpp
   src/standard_library/bind_mcmc.cpp
@@ -223,6 +227,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_riskextra.cpp
   src/standard_library/bind_rng.cpp
   src/standard_library/bind_roots.cpp
+  src/standard_library/bind_roots_real_roots.cpp
   src/standard_library/bind_rothstein.cpp
   src/standard_library/bind_rsolve.cpp
   src/standard_library/bind_scorer.cpp
@@ -263,7 +268,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_symconst.cpp
   src/standard_library/bind_symint.cpp
   src/standard_library/bind_tableaux.cpp
-  src/standard_library/bind_tensor_algebra.cpp
+  src/standard_library/bind_tensor_algebra_zero.cpp
   src/standard_library/bind_thermal_cycles.cpp
   src/standard_library/bind_thermodynamics.cpp
   src/standard_library/bind_thermofluid.cpp
@@ -311,7 +316,9 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_bigeigen
   nimblecas_bigfactor
   nimblecas_bigfrobenius
+  nimblecas_bigmatrix
   nimblecas_bigpowerseries
+  nimblecas_bigratpoly
   nimblecas_bigresultant
   nimblecas_bigsplitfield
   nimblecas_bitcsp

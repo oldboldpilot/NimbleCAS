@@ -7,18 +7,18 @@ import std;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.symbolic;
-import nimblecas.simplify;
 import nimblecas.diff;
 import nimblecas.reader;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.ratpoly;
 import nimblecas.bigratpoly;
-import nimblecas.roots;
+import nimblecas.bigratpoly.ratpoly;
+import nimblecas.roots.real_roots;
 import nimblecas.matrix;
 import nimblecas.semigroup;
 import nimblecas.linear_systems;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas {
 namespace {
@@ -239,7 +239,7 @@ auto classify_symbol(const OperatorSymbol& symbol, SymbolDomain where) -> Result
     if (!out.generates) {
         return out;
     }
-    return nowhere_positive(BigRationalPoly::from_ratpoly(symbol.re), where).transform([&](bool below) {
+    return nowhere_positive(to_bigratpoly(symbol.re), where).transform([&](bool below) {
         out.contraction = below;
         return out;
     });
@@ -548,7 +548,7 @@ auto toeplitz_fredholm(const RationalPoly& p, std::int64_t lowest) -> Result<Fre
     if (p.is_zero()) {
         return FredholmData{};
     }
-    return lti::unit_circle_distribution(BigRationalPoly::from_ratpoly(p)).transform([&](const lti::RootDistribution& roots) {
+    return lti::unit_circle_distribution(to_bigratpoly(p)).transform([&](const lti::RootDistribution& roots) {
         if (roots.marginal > 0) {
             return FredholmData{};
         }

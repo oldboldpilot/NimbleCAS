@@ -9,6 +9,7 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.fuzz;
 import nimblecas.graph;
+import nimblecas.graph.spanning_trees;
 
 using namespace nimblecas;
 

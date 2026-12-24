@@ -7,6 +7,8 @@ import std;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.ratpoly;
+import nimblecas.library.symbolic;
 import nimblecas.daenl;
 import nimblecas.dae;
 import nimblecas.powerseries;

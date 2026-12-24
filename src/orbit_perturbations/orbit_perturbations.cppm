@@ -17,7 +17,6 @@ export module nimblecas.orbit_perturbations;
 import std;
 import nimblecas.core;
 export import nimblecas.astrodynamics;
-import nimblecas.odesolve;
 
 export namespace nimblecas::astro {
 

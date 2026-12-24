@@ -9,6 +9,7 @@ import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.clifford_algebra;
 import nimblecas.hypercomplex;
+import nimblecas.hypercomplex.signature;
 import nimblecas.hypercomplex_products;
 import nimblecas.quaternion;
 

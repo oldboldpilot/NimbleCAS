@@ -9,6 +9,7 @@ import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 
 namespace nimblecas {
 namespace {
@@ -302,11 +303,11 @@ auto square_free_factorization(const RationalPoly& f)
     if (f.degree() > kMaxPartialFractionDegree) {
         return make_error<Out>(MathError::not_implemented);
     }
-    return square_free_impl(BigRationalPoly::from_ratpoly(f)).and_then([&](const auto& wide) -> Result<Out> {
+    return square_free_impl(to_bigratpoly(f)).and_then([&](const auto& wide) -> Result<Out> {
         Out out;
         return try_for_each(wide, [&](const auto& entry) -> Result<void> {
             const auto& [factor, multiplicity] = entry;
-            return factor.to_ratpoly().transform([&](auto a) { out.emplace_back(std::move(a), multiplicity); });
+            return to_ratpoly(factor).transform([&](auto a) { out.emplace_back(std::move(a), multiplicity); });
         }).and_then([&]() -> Result<Out> { return std::move(out); });
     });
 }
@@ -321,14 +322,14 @@ auto square_free_partial_fractions(const RationalPoly& numerator,
     if (std::max(numerator.degree(), denominator.degree()) > kMaxPartialFractionDegree) {
         return make_error<Out>(MathError::not_implemented);
     }
-    return big_square_free(BigRationalPoly::from_ratpoly(numerator),
-                                BigRationalPoly::from_ratpoly(denominator)).and_then([&](const auto& wide) -> Result<Out> {
+    return big_square_free(to_bigratpoly(numerator),
+                                to_bigratpoly(denominator)).and_then([&](const auto& wide) -> Result<Out> {
         Out out;
-        return wide.polynomial_part.to_ratpoly().and_then([&](auto polynomial) -> Result<Out> {
+        return to_ratpoly(wide.polynomial_part).and_then([&](auto polynomial) -> Result<Out> {
             out.polynomial_part = std::move(polynomial);
             for (const BigTower& tower : wide.towers) {
-                auto base = tower.base.to_ratpoly();
-                auto top = tower.numerator.to_ratpoly();
+                auto base = to_ratpoly(tower.base);
+                auto top = to_ratpoly(tower.numerator);
                 if (!base || !top) {
                     return make_error<Out>(MathError::overflow);
                 }
@@ -349,14 +350,14 @@ auto partial_fractions(const RationalPoly& numerator, const RationalPoly& denomi
     if (std::max(numerator.degree(), denominator.degree()) > kMaxPartialFractionDegree) {
         return make_error<PartialFraction>(MathError::not_implemented);
     }
-    return big_partial(BigRationalPoly::from_ratpoly(numerator),
-                            BigRationalPoly::from_ratpoly(denominator)).and_then([&](const auto& wide) -> Result<PartialFraction> {
+    return big_partial(to_bigratpoly(numerator),
+                            to_bigratpoly(denominator)).and_then([&](const auto& wide) -> Result<PartialFraction> {
         PartialFraction out;
-        return wide.polynomial_part.to_ratpoly().and_then([&](auto polynomial) -> Result<PartialFraction> {
+        return to_ratpoly(wide.polynomial_part).and_then([&](auto polynomial) -> Result<PartialFraction> {
             out.polynomial_part = std::move(polynomial);
             for (const BigTerm& term : wide.terms) {
-                auto factor = term.factor.to_ratpoly();
-                auto top = term.numerator.to_ratpoly();
+                auto factor = to_ratpoly(term.factor);
+                auto top = to_ratpoly(term.numerator);
                 if (!factor || !top) {
                     return make_error<PartialFraction>(MathError::overflow);
                 }

@@ -12,7 +12,6 @@
 //   * cumulants of exp-based MGFs where exp(A)^(-1)*exp(A) cancels (Normal).
 
 import std;
-import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.simplify;

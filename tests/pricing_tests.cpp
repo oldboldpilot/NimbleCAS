@@ -13,6 +13,7 @@ import std;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.pricing;
+import nimblecas.pricing.plots;
 import nimblecas.svgplot;
 import nimblecas.testing;
 

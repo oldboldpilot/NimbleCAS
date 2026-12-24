@@ -9,8 +9,10 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.ratpoly;
 
 using namespace nimblecas;
@@ -92,7 +94,7 @@ auto construction(std::int64_t n, std::int64_t d) -> fuzz::Verdict {
                  std::max(n, d) < 1000 && std::min(n, d) > -1000);
 }
 
-auto widen(const RationalPoly& p) -> BigRationalPoly { return BigRationalPoly::from_ratpoly(p); }
+auto widen(const RationalPoly& p) -> BigRationalPoly { return to_bigratpoly(p); }
 
 auto exact(const Result<RationalPoly>& r, const BigRationalPoly& expected) -> fuzz::Verdict {
     if (!r) {

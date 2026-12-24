@@ -13,6 +13,7 @@ import nimblecas.simplify;
 import nimblecas.expand;
 import nimblecas.combinatorics;
 import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 import nimblecas.stochastic_calculus;
 
 namespace nimblecas {

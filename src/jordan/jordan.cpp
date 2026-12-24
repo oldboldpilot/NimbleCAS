@@ -13,12 +13,12 @@ import nimblecas.eigen;
 import nimblecas.factor;
 import nimblecas.algnum;
 import nimblecas.splitfield;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigalgnum;
 import nimblecas.bigsplitfield;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 import nimblecas.bigeigen;
 import nimblecas.bigfactor;
 
@@ -534,7 +534,7 @@ auto jordan_form_bignum(const Matrix& a, std::int64_t max_field_degree)
     if (a.rows() > kMaxJordanSize) {
         return make_error<BigAlgebraicJordan>(MathError::not_implemented);
     }
-    return BigMatrix::from_matrix(a)
+    return to_bigmatrix(a)
         .and_then([](const BigMatrix& big) { return characteristic_polynomial(big); })
         .and_then([](std::vector<BigRational> c) { return factor_over_Q(BigRationalPoly::from_coeffs(std::move(c))); })
         .and_then([&](const BigFactors& factors) {

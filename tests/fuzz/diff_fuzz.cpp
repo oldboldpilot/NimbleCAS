@@ -10,7 +10,7 @@ import nimblecas.diff;
 import nimblecas.simplify;
 import nimblecas.evalnum;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 import nimblecas.symbolic;
 
 using namespace nimblecas;

@@ -13,6 +13,7 @@ import nimblecas.bigratpoly;
 import nimblecas.quadrature;
 import nimblecas.expr_operators;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.complex_expressions;
 import nimblecas.singularities;
 

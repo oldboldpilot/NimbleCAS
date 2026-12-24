@@ -12,7 +12,9 @@ import nimblecas.bigratpoly;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.complex_expressions;
 
 namespace nimblecas {

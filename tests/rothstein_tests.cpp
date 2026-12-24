@@ -8,8 +8,6 @@ import std;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.ratpoly;
-import nimblecas.algnum;
-import nimblecas.algpoly;
 import nimblecas.rothstein;
 import nimblecas.testing;
 

@@ -5,8 +5,6 @@ module nimblecas.finite_elements;
 
 import std;
 import nimblecas.core;
-import nimblecas.stationary;
-import nimblecas.sparse_solvers;
 
 namespace nimblecas {
 

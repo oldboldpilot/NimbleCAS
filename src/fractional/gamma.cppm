@@ -5,7 +5,6 @@
 module nimblecas.fractional:gamma;
 
 import std;
-import nimblecas.core;
 import nimblecas.doubledouble;
 
 namespace nimblecas::dd {

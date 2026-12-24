@@ -6,6 +6,8 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.ratpoly;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.ratpoly;
 import nimblecas.probmethod;
 
 namespace nimblecas {

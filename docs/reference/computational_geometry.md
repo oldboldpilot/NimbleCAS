@@ -49,6 +49,8 @@ Every decision is exact. Points are named by their place in the list.
 | `Place` | `enum class`: `outside`, `boundary`, `inside`. |
 | `LatticePoints` | `inside` and `boundary` as `std::int64_t`. Compares with `==`. |
 
+`Place` is in the small interface `nimblecas.computational_geometry.place`, which other modules use without this one.
+
 ## Signatures
 
 The declarations from `src/computational_geometry/computational_geometry.cppm`, in the namespace `nimblecas::geometry`. The types are in the tables above.

@@ -13,6 +13,8 @@ import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.cayley_dickson;
+import nimblecas.cayley_dickson.quaternion;
+import nimblecas.cayley_dickson.symbolic;
 import nimblecas.quaternion;
 import nimblecas.symbolic;
 import nimblecas.testing;

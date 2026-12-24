@@ -6,6 +6,7 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.bigint;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.numbertheory;
 
 namespace nimblecas {

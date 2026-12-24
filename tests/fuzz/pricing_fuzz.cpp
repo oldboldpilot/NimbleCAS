@@ -9,6 +9,7 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.svgplot;
 import nimblecas.pricing;
+import nimblecas.pricing.plots;
 import nimblecas.fuzz;
 
 using namespace nimblecas;

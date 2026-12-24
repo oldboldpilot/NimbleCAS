@@ -9,6 +9,7 @@ export module nimblecas.computational_geometry;
 
 import std;
 import nimblecas.core;
+import nimblecas.computational_geometry.place;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 
@@ -81,7 +82,6 @@ struct VoronoiEdge {
 // its windings. domain_error for fewer than 3 corners; overflow if it
 // winds up to 2^63 or more.
 [[nodiscard]] auto twice_area(std::span<const Point> polygon) -> Result<std::int64_t>;
-enum class Place : std::uint8_t { outside, boundary, inside };
 // Where a point is: inside if the sides wind round it an odd number of times. domain_error as before.
 [[nodiscard]] auto locate(std::span<const Point> polygon, Point p) -> Result<Place>;
 // n - 2 triangles with the corners of the polygon that fill it (cutting off ears). domain_error if it

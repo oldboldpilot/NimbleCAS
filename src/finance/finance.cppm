@@ -41,7 +41,6 @@ import std;
 import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.bigdecimal;
 
 export namespace nimblecas::finance {
 
@@ -378,25 +377,6 @@ public:
     }
     [[nodiscard]] auto solve_pmt() const -> Result<BigRational> {
         return finance::pmt(rate_, nper_, pv_, fv_, timing_);
-    }
-    // Solve for FV and quantize to money at the given scale/rounding.
-    [[nodiscard]] auto solve_fv_money(std::int32_t scale, Rounding mode) const
-        -> Result<BigDecimal> {
-        return solve_fv().transform([&](const BigRational& r) {
-            return BigDecimal::from_bigrational(r, scale, mode);
-        });
-    }
-    [[nodiscard]] auto solve_pv_money(std::int32_t scale, Rounding mode) const
-        -> Result<BigDecimal> {
-        return solve_pv().transform([&](const BigRational& r) {
-            return BigDecimal::from_bigrational(r, scale, mode);
-        });
-    }
-    [[nodiscard]] auto solve_pmt_money(std::int32_t scale, Rounding mode) const
-        -> Result<BigDecimal> {
-        return solve_pmt().transform([&](const BigRational& r) {
-            return BigDecimal::from_bigrational(r, scale, mode);
-        });
     }
 
 private:

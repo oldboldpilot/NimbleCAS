@@ -10,7 +10,7 @@ import nimblecas.diff;
 import nimblecas.expr_operators;
 import nimblecas.expr_points;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 import nimblecas.g_expectation;
 import nimblecas.symbolic;
 

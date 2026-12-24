@@ -8,7 +8,6 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
-import nimblecas.bigpowerseries;
 import nimblecas.bigcombinatorics;
 import nimblecas.diophantine;
 import nimblecas.umbral;

@@ -43,6 +43,14 @@ def interfaces():
     return found
 
 
+def whole(module):
+    """The module that `module` is a part of, or itself. nimblecas.library.matrix is a part of nimblecas.library: a small
+    interface of its own, so that only its users see the types that it brings. Tests, page and row in docs/Index.md are
+    those of the whole."""
+    parts = module.split(".")
+    return next((name for n in range(1, len(parts)) if (name := ".".join(parts[:n])) in interfaces()), module)
+
+
 def strip(text):
     """Remove comments and blank out the contents of literals, keeping everything else."""
     pattern = r'//[^\n]*|/\*.*?\*/|R"(?P<mark>\w*)\((?:.|\n)*?\)(?P=mark)"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])\''
@@ -121,7 +129,7 @@ def parameter_type(parameter):
 
 
 def fuzz_file(module):
-    return FUZZ / (module.replace(".", "_") + "_fuzz.cpp")
+    return FUZZ / (whole(module).replace(".", "_") + "_fuzz.cpp")
 
 
 def missing(module, path):
@@ -226,7 +234,7 @@ def check(modules):
     for module, path in modules.items():
         if module in EXEMPT:
             continue
-        if f"import nimblecas.{module};" not in written:
+        if f"import nimblecas.{module};" not in written and (whole(module) == module or exports(path)[0]):
             problems.append(f"{module} has no test with known answers in tests/")
         absent = missing(module, path)
         if idle := uncalled(module, path):

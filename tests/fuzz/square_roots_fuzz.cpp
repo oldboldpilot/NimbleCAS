@@ -6,7 +6,7 @@ import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 import nimblecas.square_roots;
 
 using namespace nimblecas;

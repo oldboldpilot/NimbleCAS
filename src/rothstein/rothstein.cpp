@@ -7,9 +7,9 @@ import std;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.ratpoly;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.bigresultant;
 import nimblecas.bigfactor;
 import nimblecas.algnum;
@@ -62,8 +62,8 @@ struct ReducedProblem {
     if (std::max(numerator.degree(), denominator.degree()) > kMaxLogDegree) {
         return make_error<ReducedProblem>(MathError::not_implemented);
     }
-    const Poly top = Poly::from_ratpoly(numerator);
-    const Poly bottom = Poly::from_ratpoly(denominator);
+    const Poly top = to_bigratpoly(numerator);
+    const Poly bottom = to_bigratpoly(denominator);
     return top.gcd(bottom).and_then([&](const auto& g) -> Result<ReducedProblem> {
         auto a = top.divide(g);
         auto d = bottom.divide(g);
@@ -98,12 +98,12 @@ struct ReducedProblem {
     if (c.is_zero()) {
         return Out{};
     }
-    const BigRational residue = Poly::from_ratpoly(RationalPoly::constant(c)).coefficient(0);
+    const BigRational residue = to_bigratpoly(RationalPoly::constant(c)).coefficient(0);
     return problem.a.subtract(problem.dprime.scale(residue)).gcd(problem.d).and_then([&](const auto& argument) -> Result<Out> {
         if (argument.degree() < 1) {
             return Out{};
         }
-        return argument.to_ratpoly().and_then([&](auto narrow) -> Result<Out> { return Out{LogTerm{.coefficient = c, .argument = std::move(narrow)}}; });
+        return to_ratpoly(argument).and_then([&](auto narrow) -> Result<Out> { return Out{LogTerm{.coefficient = c, .argument = std::move(narrow)}}; });
     });
 }
 
@@ -159,7 +159,7 @@ auto log_part(const RationalPoly& numerator, const RationalPoly& denominator)
                 if (wide.degree() != 1) {
                     return make_error<void>(MathError::not_implemented);
                 }
-                return wide.to_ratpoly().and_then([&](const auto& narrow) { return root_of_linear_factor(narrow); }).transform([&](const auto& root) { roots.push_back(root); });
+                return to_ratpoly(wide).and_then([&](const auto& narrow) { return root_of_linear_factor(narrow); }).transform([&](const auto& root) { roots.push_back(root); });
             }).and_then([&]() -> Result<Out> {
                 std::ranges::sort(roots, rational_less);
                 Out result;
@@ -190,7 +190,7 @@ auto log_part_extended(const RationalPoly& numerator, const RationalPoly& denomi
             std::vector<std::pair<RationalPoly, std::int64_t>> sorted;
             return try_for_each(factors, [&](const auto& entry) -> Result<void> {
                 const auto& [wide, multiplicity] = entry;
-                return wide.to_ratpoly().transform([&](auto narrow) { sorted.emplace_back(std::move(narrow), multiplicity); });
+                return to_ratpoly(wide).transform([&](auto narrow) { sorted.emplace_back(std::move(narrow), multiplicity); });
             }).and_then([&]() -> Result<ExtendedLogarithmicPart> {
                 std::ranges::sort(sorted, [](const auto& x, const auto& y) {
                     return poly_less(x.first, y.first);
@@ -217,9 +217,9 @@ auto log_part_extended(const RationalPoly& numerator, const RationalPoly& denomi
                         return field.generator().and_then([&](const auto& alpha_r) -> Result<void> {
                             const AlgebraicNumber& alpha = alpha_r;
 
-                            auto a = rp.a.to_ratpoly();
-                            auto d = rp.d.to_ratpoly();
-                            auto dprime = rp.dprime.to_ratpoly();
+                            auto a = to_ratpoly(rp.a);
+                            auto d = to_ratpoly(rp.d);
+                            auto dprime = to_ratpoly(rp.dprime);
                             if (!a || !d || !dprime) {
                                 return make_error<void>(MathError::overflow);
                             }

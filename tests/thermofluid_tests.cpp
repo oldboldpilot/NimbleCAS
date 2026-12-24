@@ -5,7 +5,6 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.simulation;
-import nimblecas.multiphysics;
 import nimblecas.thermofluid;
 import nimblecas.testing;
 

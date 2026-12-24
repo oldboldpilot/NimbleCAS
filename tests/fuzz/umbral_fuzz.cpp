@@ -12,7 +12,8 @@ import nimblecas.bigratpoly;
 import nimblecas.bigpowerseries;
 import nimblecas.umbral;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
+import nimblecas.fuzz_exact.bigratpoly;
 
 using namespace nimblecas;
 
