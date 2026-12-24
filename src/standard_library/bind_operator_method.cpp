@@ -4,18 +4,20 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
 import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
+import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.bigratpoly;
+import nimblecas.library.symbolic;
 import nimblecas.operator_method;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::ExpPolyTerm> {
+    static inline auto to(const nimblecas::ExpPolyTerm& x) -> Value { return Value{Record{Field{"a", Conversion<std::remove_cvref_t<decltype(x.a)>>::to(x.a)}, Field{"b", Conversion<std::remove_cvref_t<decltype(x.b)>>::to(x.b)}, Field{"cos_part", Conversion<std::remove_cvref_t<decltype(x.cos_part)>>::to(x.cos_part)}, Field{"sin_part", Conversion<std::remove_cvref_t<decltype(x.sin_part)>>::to(x.sin_part)}}}; }
+};
 template <>
 struct Conversion<nimblecas::LinearOdeSolution> {
     static inline auto to(const nimblecas::LinearOdeSolution& x) -> Value { return Value{Record{Field{"particular", Conversion<std::remove_cvref_t<decltype(x.particular)>>::to(x.particular)}, Field{"basis", Conversion<std::remove_cvref_t<decltype(x.basis)>>::to(x.basis)}}}; }
@@ -23,6 +25,8 @@ struct Conversion<nimblecas::LinearOdeSolution> {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_operator_method_0(nimblecas::Library& library) -> void {
+    library.add("operator_method", "to_exp_polynomial", [](const Expr& a0, const std::string_view& a1) { return to_exp_polynomial(a0, a1); });
+    library.add("operator_method", "to_exp_polynomial", [](const Expr& a0) { return to_exp_polynomial(a0); });
     library.add("operator_method", "complementary_basis", [](const BigRationalPoly& a0, const std::string_view& a1) { return complementary_basis(a0, a1); });
     library.add("operator_method", "complementary_basis", [](const BigRationalPoly& a0) { return complementary_basis(a0); });
     library.add("operator_method", "solve_linear_ode", [](const BigRationalPoly& a0, const Expr& a1, const std::string_view& a2) { return solve_linear_ode(a0, a1, a2); });

@@ -9,7 +9,7 @@ import nimblecas.core;
 import nimblecas.conic_programming;
 import nimblecas.fuzz;
 import nimblecas.lp;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.statbase;
 
 using namespace nimblecas;

@@ -31,6 +31,8 @@ only theoretically-fallible step never actually fails.
 import nimblecas.bigmatrix;
 ```
 
+`to_bigmatrix` is in the small interface `nimblecas.bigmatrix.matrix`, so that only its users depend on [`nimblecas.matrix`](matrix.md).
+
 Depends on [`core`](core.md), `bigint`, `bigrational`, [`ratpoly`](ratpoly.md),
 and [`matrix`](matrix.md).
 
@@ -61,7 +63,7 @@ operation returns `Result`; the only infallible members are the observers below.
 | `from_rows` | `static auto from_rows(std::vector<std::vector<BigRational>> rows) -> Result<BigMatrix>` | Build from a list of equal-length rows. Fails `domain_error` if the rows are ragged, **or** if the list is empty (unlike the empty-tolerant `int64` `Matrix`; a `0x0` `BigMatrix` is still reachable via the default constructor, `identity(0)`, or `zero(0, 0)`). |
 | `identity` | `static auto identity(std::size_t n) -> BigMatrix` | The `n x n` identity (`1` on the diagonal, `0` elsewhere). `identity(0)` is the `0x0` matrix. Infallible. |
 | `zero` | `static auto zero(std::size_t rows, std::size_t cols) -> BigMatrix` | The `rows x cols` all-zero matrix. Infallible. |
-| `from_matrix` | `static auto from_matrix(const Matrix& a) -> Result<BigMatrix>` | **Promote** an `int64`-`Rational` `Matrix` into the unbounded tier, mapping each `a.at(i, j)` to `BigRational::make(from_i64(num), from_i64(den))`. A `Rational` is always canonical (`den >= 1`), so the promotion never actually fails; `Result` is threaded through only for a uniform, defensive surface. Imposes no square rule — non-square matrices promote fine. |
+| `to_bigmatrix` (free function) | `auto to_bigmatrix(const Matrix& a) -> Result<BigMatrix>` | **Promote** an `int64`-`Rational` `Matrix` into the unbounded tier, mapping each `a.at(i, j)` to `BigRational::make(from_i64(num), from_i64(den))`. A `Rational` is always canonical (`den >= 1`), so the promotion never actually fails; `Result` is threaded through only for a uniform, defensive surface. Imposes no square rule — non-square matrices promote fine. |
 
 ### Accessors (infallible)
 
@@ -149,7 +151,7 @@ rank is always well-defined and returned directly as an `std::int64_t`, no
 
 There is **no `overflow` row**: `BigRational` arithmetic cannot wrap, so the
 `overflow` that `Matrix` can raise is unreachable here. `scale`, `transpose`,
-`identity`, `zero`, `from_matrix`, and `rank` never fail on their inputs (a
+`identity`, `zero`, `to_bigmatrix`, and `rank` never fail on their inputs (a
 singular matrix is not an error for `determinant` or `rank` — its determinant
 is simply `0` and its rank is simply less than full; only `solve` treats
 singularity as an error, since there `A` is meant to be inverted).
@@ -240,7 +242,7 @@ Matrix::from_rows({{Rational::from_int(k), Rational::from_int(0)},
 // Promotion round-trip: an int64 Matrix lifts value-for-value into the big tier.
 auto src = Matrix::from_rows({{Rational::from_int(3), Rational::make(1, 2).value()},
                               {Rational::make(-5, 4).value(), Rational::from_int(0)}}).value();
-auto big = BigMatrix::from_matrix(src).value();
+auto big = to_bigmatrix(src).value();
 big.at(0, 1) == brat(1, 2);                        // 1/2 round-trips
 big.at(1, 0) == brat(-5, 4);                       // -5/4 round-trips
 
@@ -248,7 +250,7 @@ big.at(1, 0) == brat(-5, 4);                       // -5/4 round-trips
 auto small = Matrix::from_rows({{Rational::from_int(6), Rational::from_int(1), Rational::from_int(1)},
                                 {Rational::from_int(4), Rational::from_int(-2), Rational::from_int(5)},
                                 {Rational::from_int(2), Rational::from_int(8), Rational::from_int(7)}}).value();
-BigMatrix::from_matrix(small).value().determinant().value() == bi(-306);  // true
+to_bigmatrix(small).value().determinant().value() == bi(-306);  // true
 ```
 
 ## See also

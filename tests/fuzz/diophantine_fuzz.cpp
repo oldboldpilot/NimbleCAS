@@ -10,7 +10,7 @@ import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.diophantine;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
 
 using namespace nimblecas;
 using namespace nimblecas::diophantine;

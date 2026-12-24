@@ -4,25 +4,69 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.pricing;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::pricing::Exercise> {
+    static constexpr std::string_view name = "one of european, american, bermudan, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::pricing::Exercise>>({{"european", nimblecas::pricing::Exercise::european}, {"american", nimblecas::pricing::Exercise::american}, {"bermudan", nimblecas::pricing::Exercise::bermudan}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::pricing::Exercise> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::pricing::Exercise x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::pricing::ExtendedGreeks> {
+    static inline auto to(const nimblecas::pricing::ExtendedGreeks& x) -> Value { return Value{Record{Field{"vanna", Conversion<std::remove_cvref_t<decltype(x.vanna)>>::to(x.vanna)}, Field{"charm", Conversion<std::remove_cvref_t<decltype(x.charm)>>::to(x.charm)}, Field{"vomma", Conversion<std::remove_cvref_t<decltype(x.vomma)>>::to(x.vomma)}, Field{"veta", Conversion<std::remove_cvref_t<decltype(x.veta)>>::to(x.veta)}, Field{"speed", Conversion<std::remove_cvref_t<decltype(x.speed)>>::to(x.speed)}, Field{"zomma", Conversion<std::remove_cvref_t<decltype(x.zomma)>>::to(x.zomma)}, Field{"color", Conversion<std::remove_cvref_t<decltype(x.color)>>::to(x.color)}, Field{"lambda", Conversion<std::remove_cvref_t<decltype(x.lambda)>>::to(x.lambda)}, Field{"dual_delta", Conversion<std::remove_cvref_t<decltype(x.dual_delta)>>::to(x.dual_delta)}, Field{"dual_gamma", Conversion<std::remove_cvref_t<decltype(x.dual_gamma)>>::to(x.dual_gamma)}, Field{"epsilon", Conversion<std::remove_cvref_t<decltype(x.epsilon)>>::to(x.epsilon)}, Field{"vera", Conversion<std::remove_cvref_t<decltype(x.vera)>>::to(x.vera)}, Field{"ultima", Conversion<std::remove_cvref_t<decltype(x.ultima)>>::to(x.ultima)}}}; }
+};
+template <>
+struct Conversion<nimblecas::pricing::Greeks> {
+    static inline auto to(const nimblecas::pricing::Greeks& x) -> Value { return Value{Record{Field{"price", Conversion<std::remove_cvref_t<decltype(x.price)>>::to(x.price)}, Field{"delta", Conversion<std::remove_cvref_t<decltype(x.delta)>>::to(x.delta)}, Field{"gamma", Conversion<std::remove_cvref_t<decltype(x.gamma)>>::to(x.gamma)}, Field{"vega", Conversion<std::remove_cvref_t<decltype(x.vega)>>::to(x.vega)}, Field{"theta", Conversion<std::remove_cvref_t<decltype(x.theta)>>::to(x.theta)}, Field{"rho", Conversion<std::remove_cvref_t<decltype(x.rho)>>::to(x.rho)}}}; }
+};
+template <>
+struct Conversion<nimblecas::pricing::McResult> {
+    static inline auto to(const nimblecas::pricing::McResult& x) -> Value { return Value{Record{Field{"price", Conversion<std::remove_cvref_t<decltype(x.price)>>::to(x.price)}, Field{"std_error", Conversion<std::remove_cvref_t<decltype(x.std_error)>>::to(x.std_error)}, Field{"paths", Conversion<std::remove_cvref_t<decltype(x.paths)>>::to(x.paths)}}}; }
+};
+template <>
+struct Conversion<nimblecas::pricing::OptionType> {
+    static constexpr std::string_view name = "one of call, put, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::pricing::OptionType>>({{"call", nimblecas::pricing::OptionType::call}, {"put", nimblecas::pricing::OptionType::put}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::pricing::OptionType> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::pricing::OptionType x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::pricing::OptionSpec> {
+    static constexpr std::string_view name = "a record of spot, strike, rate, dividend_yield, volatility, time_to_expiry, type";
+    static constexpr auto members = std::to_array<std::string_view>({"spot", "strike", "rate", "dividend_yield", "volatility", "time_to_expiry", "type"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("spot", x.spot, false); f("strike", x.strike, false); f("rate", x.rate, false); f("dividend_yield", x.dividend_yield, false); f("volatility", x.volatility, false); f("time_to_expiry", x.time_to_expiry, false); f("type", x.type, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::pricing::OptionSpec> { return read_struct<nimblecas::pricing::OptionSpec>(v); }
+    static inline auto to(const nimblecas::pricing::OptionSpec& x) -> Value { return Value{Record{Field{"spot", Conversion<std::remove_cvref_t<decltype(x.spot)>>::to(x.spot)}, Field{"strike", Conversion<std::remove_cvref_t<decltype(x.strike)>>::to(x.strike)}, Field{"rate", Conversion<std::remove_cvref_t<decltype(x.rate)>>::to(x.rate)}, Field{"dividend_yield", Conversion<std::remove_cvref_t<decltype(x.dividend_yield)>>::to(x.dividend_yield)}, Field{"volatility", Conversion<std::remove_cvref_t<decltype(x.volatility)>>::to(x.volatility)}, Field{"time_to_expiry", Conversion<std::remove_cvref_t<decltype(x.time_to_expiry)>>::to(x.time_to_expiry)}, Field{"type", Conversion<std::remove_cvref_t<decltype(x.type)>>::to(x.type)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas::pricing {
 static auto bind_pricing_0(nimblecas::Library& library) -> void {
     library.add("pricing", "norm_pdf", [](const double& a0) { return norm_pdf(a0); });
     library.add("pricing", "norm_cdf", [](const double& a0) { return norm_cdf(a0); });
     library.add("pricing", "inverse_norm_cdf", [](const double& a0) { return inverse_norm_cdf(a0); });
+    library.add("pricing", "black_scholes_price", [](const OptionSpec& a0) { return black_scholes_price(a0); });
+    library.add("pricing", "black_scholes_greeks", [](const OptionSpec& a0) { return black_scholes_greeks(a0); });
+    library.add("pricing", "implied_volatility", [](const OptionSpec& a0, const double& a1) { return implied_volatility(a0, a1); });
+    library.add("pricing", "black_scholes_extended_greeks", [](const OptionSpec& a0) { return black_scholes_extended_greeks(a0); });
+    library.add("pricing", "option_pnl_at_expiry", [](const OptionSpec& a0, const double& a1, const double& a2) { return option_pnl_at_expiry(a0, a1, a2); });
+    library.add("pricing", "option_mark_to_market_pnl", [](const OptionSpec& a0, const double& a1) { return option_mark_to_market_pnl(a0, a1); });
     library.add("pricing", "black76_price", [](const bool& a0, const double& a1, const double& a2, const double& a3, const double& a4, const double& a5) { return black76_price(a0, a1, a2, a3, a4, a5); });
+    library.add("pricing", "digital_cash_or_nothing", [](const OptionSpec& a0, const double& a1) { return digital_cash_or_nothing(a0, a1); });
+    library.add("pricing", "digital_asset_or_nothing", [](const OptionSpec& a0) { return digital_asset_or_nothing(a0); });
+    library.add("pricing", "barrier_option_mc", [](const OptionSpec& a0, const double& a1, const bool& a2, const std::uint64_t& a3, const int& a4, const std::uint64_t& a5) { return barrier_option_mc(a0, a1, a2, a3, a4, a5); });
+    library.add("pricing", "trinomial_price", [](const OptionSpec& a0, const int& a1, const Exercise& a2, const std::span<const double>& a3) { return trinomial_price(a0, a1, a2, a3); });
+    library.add("pricing", "trinomial_price", [](const OptionSpec& a0, const int& a1, const Exercise& a2) { return trinomial_price(a0, a1, a2); });
+    library.add("pricing", "monte_carlo_european", [](const OptionSpec& a0, const std::uint64_t& a1, const std::uint64_t& a2) { return monte_carlo_european(a0, a1, a2); });
+    library.add("pricing", "monte_carlo_european_parallel", [](const OptionSpec& a0, const std::uint64_t& a1, const std::uint64_t& a2) { return monte_carlo_european_parallel(a0, a1, a2); });
+    library.add("pricing", "monte_carlo_asian", [](const OptionSpec& a0, const std::uint64_t& a1, const int& a2, const std::uint64_t& a3, const bool& a4) { return monte_carlo_asian(a0, a1, a2, a3, a4); });
+    library.add("pricing", "monte_carlo_asian", [](const OptionSpec& a0, const std::uint64_t& a1, const int& a2, const std::uint64_t& a3) { return monte_carlo_asian(a0, a1, a2, a3); });
+    library.add("pricing", "geometric_asian_price", [](const OptionSpec& a0, const int& a1) { return geometric_asian_price(a0, a1); });
+    library.add("pricing", "longstaff_schwartz_american", [](const OptionSpec& a0, const std::uint64_t& a1, const int& a2, const std::uint64_t& a3) { return longstaff_schwartz_american(a0, a1, a2, a3); });
 }
 }  // namespace nimblecas::pricing
 namespace nimblecas {

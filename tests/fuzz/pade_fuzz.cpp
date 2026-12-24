@@ -6,10 +6,9 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.bigrational;
-import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.pade;
 import nimblecas.powerseries;
 import nimblecas.ratpoly;
@@ -40,9 +39,9 @@ auto approximant(const std::vector<Rational>& c, std::int64_t m, std::int64_t n)
     if (!enough || p.degree() > m || q.degree() > n || !(q.coefficient(0) == Rational::from_int(1))) {
         return "wrong shape";
     }
-    const auto series = BigRationalPoly::from_ratpoly(RationalPoly::from_coeffs(c));
-    const auto error = BigRationalPoly::from_ratpoly(q).multiply(series).subtract(
-        BigRationalPoly::from_ratpoly(p));
+    const auto series = to_bigratpoly(RationalPoly::from_coeffs(c));
+    const auto error = to_bigratpoly(q).multiply(series).subtract(
+        to_bigratpoly(p));
     for (std::size_t k = 0; k <= um + un; ++k) {
         if (!error.coefficient(k).is_zero()) {
             return std::format("Q s - P has a term in x^{}", k);

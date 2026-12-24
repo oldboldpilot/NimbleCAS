@@ -11,6 +11,7 @@ import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.tensor;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.testing;
 
 using namespace nimblecas;

@@ -10,7 +10,6 @@ import nimblecas.core;
 import nimblecas.fuzz;
 import nimblecas.memo_dist;
 import nimblecas.memo_postgres;
-import nimblecas.taskdag;
 
 using namespace nimblecas;
 

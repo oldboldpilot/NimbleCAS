@@ -41,7 +41,7 @@ export module nimblecas.dae;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.powerseries;
 

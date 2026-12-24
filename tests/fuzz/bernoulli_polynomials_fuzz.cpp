@@ -8,7 +8,6 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
-import nimblecas.bigpowerseries;
 import nimblecas.bigcombinatorics;
 import nimblecas.diophantine;
 import nimblecas.umbral;
@@ -61,6 +60,10 @@ auto single(std::int64_t n, std::int64_t point) -> fuzz::Verdict {
     const auto e = holds(at(euler_polynomial(n), x) == at(generalized_euler_polynomial(n, 1), x) && same_as(euler_sequence(static_cast<std::size_t>(n) + 2), euler_polynomial(n), n), "E_n");
     // E_n = 2^n E_n(1/2), and B_n(0).
     const Q number = at(euler_polynomial(n), twelfth(6)).multiply(power(num(2), n));
+    const auto all = bernoulli_numbers(n);
+    if (all.transform([](const std::vector<Q>& v) { return v.back(); }) != bernoulli_number(n) || all.transform([](const std::vector<Q>& v) { return std::ssize(v); }) != static_cast<std::ptrdiff_t>(n) + 1) {
+        return "the list of numbers";
+    }
     return both(both(b, e), holds(bernoulli_number(n) == at(bernoulli_polynomial(n), Q{}) && Q::from_bigint(euler_number(n).value_or(BigInt::from_i64(7))) == number, "the numbers"));
 }
 auto periodic(std::int64_t n, std::int64_t point, std::int64_t whole) -> fuzz::Verdict {
@@ -116,6 +119,7 @@ auto main() -> int {
         .function("generalized_euler_polynomial", steps, degree, fuzz::integers(-6, 6), point)
         .function("bernoulli_polynomial", single, fuzz::integers(0, 9), point)
         .function("euler_polynomial", single, fuzz::integers(0, 9), point)
+        .function("bernoulli_numbers", single, fuzz::integers(0, 30), point)
         .function("bernoulli_number", single, fuzz::integers(0, 9), point)
         .function("periodic_bernoulli", periodic, degree, point, fuzz::integers(-9, 9))
         .function("periodic_euler", periodic, degree, point, fuzz::integers(-9, 9))

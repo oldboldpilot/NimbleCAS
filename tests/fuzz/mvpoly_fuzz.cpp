@@ -8,7 +8,6 @@ import std;
 import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
 import nimblecas.mvpoly;
 
 using namespace nimblecas;

@@ -19,10 +19,8 @@ export module nimblecas.pde_analysis;
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigmatrix;
-import nimblecas.tensor_algebra;
-import nimblecas.operator_theory;
+import nimblecas.ratpoly.rational;
+import nimblecas.tensor_algebra.zero;
 
 export namespace nimblecas {
 
@@ -60,28 +58,11 @@ using DerivativeOrders = std::vector<std::size_t>;  // one order for each variab
 
 // --- Second order: type and characteristics ----------------------------------------
 
-enum class PdeType : std::uint8_t {
-    elliptic,         // all signs equal, none zero
-    hyperbolic,       // one sign differs from all others, none zero
-    ultrahyperbolic,  // at least two of each sign, none zero
-    parabolic,        // exactly one zero, the others of one sign
-    degenerate,       // anything else
-};
-// Counts the signs of the symmetric matrix A of the principal part sum A_ij u_ij. With y = transform^T x the
-// principal part becomes a sum of squares: transform^T A transform is diagonal.
-struct SecondOrderType {
-    PdeType type = PdeType::degenerate;
-    std::size_t positive = 0;
-    std::size_t negative = 0;
-    std::size_t zero = 0;
-    BigMatrix transform;
-};
 // A_ij = dF/du_ij, halved off the diagonal. domain_error for an equation that is not of order 2.
 [[nodiscard]] auto principal_part(const Pde& pde) -> Result<std::vector<std::vector<Expr>>>;
-// The type at a point, exactly. `at` gives rational values to the symbols that occur in A: variables, and for
-// a quasilinear equation the unknown and first derivatives. domain_error when one is missing, not_implemented
-// when a value is not rational.
-[[nodiscard]] auto classify_pde(const Pde& pde, std::span<const std::pair<std::string, Rational>> at = {}) -> Result<SecondOrderType>;
+// The same at a point, exactly. `at` gives rational values to the symbols that occur in A: variables, and for a quasilinear
+// equation the unknown and first derivatives. domain_error when one is missing, not_implemented when a value is not rational.
+[[nodiscard]] auto principal_part_at(const Pde& pde, std::span<const std::pair<std::string, Rational>> at) -> Result<std::vector<std::vector<Rational>>>;
 
 // Two variables x, y and the principal part a u_xx + 2 b u_xy + c u_yy. The characteristics satisfy
 // a dy^2 - 2 b dx dy + c dx^2 = 0: dy/dx = (b +- sqrt(b^2 - a c)) / a, which are real where the discriminant is
@@ -143,9 +124,10 @@ struct TransportProblem {
 
 // --- Constant coefficients: evolution and waves ---------------------------------------------
 
-// The operator P of a linear equation u_t = P(d/dx) u with rational constants in the variables (x, t), as its
-// Fourier symbol; classify_symbol then decides whether the initial value problem on the line is well posed in L^2.
-[[nodiscard]] auto evolution_symbol(const Pde& pde) -> Result<OperatorSymbol>;
+// The coefficients c_0, c_1, .. of the operator P = sum c_k (d/dx)^k of a linear equation u_t = P u with rational constants in
+// the variables (x, t).
+// evolution_symbol gives its Fourier symbol.
+[[nodiscard]] auto evolution_operator(const Pde& pde) -> Result<std::vector<Rational>>;
 
 // d'Alembert: u_tt = c^2 u_xx with u = displacement(x), u_t = velocity(x) at t = 0. not_implemented when the
 // velocity has no antiderivative that nimblecas.symint finds.

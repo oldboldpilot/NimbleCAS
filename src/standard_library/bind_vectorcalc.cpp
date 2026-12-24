@@ -4,22 +4,23 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
 import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.vectorcalc;
 
 namespace nimblecas {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_vectorcalc_0(nimblecas::Library& library) -> void {
+    library.add("vectorcalc", "gradient", [](const Expr& a0, const std::vector<std::string>& a1) { return gradient(a0, a1); });
+    library.add("vectorcalc", "divergence", [](const ExprVector& a0, const std::vector<std::string>& a1) { return divergence(a0, a1); });
+    library.add("vectorcalc", "curl", [](const ExprVector& a0, const std::vector<std::string>& a1) { return curl(a0, a1); });
     library.add("vectorcalc", "laplacian", [](const Expr& a0, const std::vector<std::string>& a1) { return laplacian(a0, a1); });
+    library.add("vectorcalc", "jacobian", [](const ExprVector& a0, const std::vector<std::string>& a1) { return jacobian(a0, a1); });
+    library.add("vectorcalc", "hessian", [](const Expr& a0, const std::vector<std::string>& a1) { return hessian(a0, a1); });
+    library.add("vectorcalc", "directional_derivative", [](const Expr& a0, const std::vector<std::string>& a1, const ExprVector& a2) { return directional_derivative(a0, a1, a2); });
+    library.add("vectorcalc", "total_derivative", [](const Expr& a0, const std::string_view& a1, const std::vector<std::string>& a2, const ExprVector& a3) { return total_derivative(a0, a1, a2, a3); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

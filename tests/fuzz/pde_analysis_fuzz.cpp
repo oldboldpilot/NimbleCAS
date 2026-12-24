@@ -15,10 +15,13 @@ import nimblecas.bigmatrix;
 import nimblecas.reader;
 import nimblecas.evalnum;
 import nimblecas.tensor_algebra;
-import nimblecas.operator_theory;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.pde_analysis;
+import nimblecas.pde_analysis.type;
+import nimblecas.pde_analysis.evolution;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.symbolic;
 
 using namespace nimblecas;
 
@@ -129,6 +132,13 @@ auto types(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
         for (const Expr& entry : row) {
             rows.back().push_back(exact_number(entry.to_string()));
         }
+    }
+    const auto exact = principal_part_at(*pde, {});
+    const auto as_text = [](const auto& all) {
+        return all | std::views::join | std::views::transform([](const auto& x) { return x.to_string(); }) | std::ranges::to<std::vector>();
+    };
+    if (!exact || as_text(*exact) != as_text(rows)) {
+        return "the exact principal part";
     }
     const auto a = BigMatrix::from_rows(rows);
     const auto d = type->transform.transpose().and_then([&](const BigMatrix& t) { return t.multiply(*a); }).and_then([&](const BigMatrix& m) { return m.multiply(type->transform); });
@@ -280,6 +290,10 @@ auto evolution(const RationalPoly& p, double k) -> fuzz::Verdict {
         return out;
     };
     const double scale = 1e-11 * (1 + std::pow(std::abs(k), 5)) * 10;
+    const auto back = make_pde(Expr::sum(terms), {"x", "t"}).and_then(evolution_operator).transform(RationalPoly::from_coeffs);
+    if (!back || !back->is_equal(p)) {
+        return "the operator";
+    }
     return holds(s && std::abs(at(s->re) - re) <= scale && std::abs(at(s->im) - im) <= scale, "the symbol");
 }
 auto waves(std::uint64_t seed) -> fuzz::Verdict {
@@ -440,12 +454,14 @@ auto main() -> int {
         .function("verify_solution", solutions, seeds)
         .function("verify_implicit_solution", solutions, seeds)
         .function("principal_part", types, seeds, integers(1, 4))
+        .function("principal_part_at", types, seeds, integers(1, 4))
         .function("classify_pde", types, seeds, integers(1, 4))
         .function("characteristic_slopes", types, seeds, integers(2, 2))
         .function("characteristic_system", characteristics, seeds)
         .function("trace_characteristic", characteristics, seeds)
         .function("complete_integral", first_order, seeds)
         .function("solve_transport", first_order, seeds)
+        .function("evolution_operator", evolution, fuzz::rational_polys(5, fuzz::small_rationals()), fuzz::reals(-3, 3))
         .function("conservation_law_solution", shocks, integers(-4, 4), integers(-4, 4))
         .function("breaking_time", shocks, integers(-4, 4), integers(-4, 4))
         .function("evolution_symbol", evolution, fuzz::rational_polys(5, fuzz::small_rationals()), fuzz::reals(-3, 3))

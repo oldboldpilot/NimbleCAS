@@ -15,7 +15,7 @@ import std;
 import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.symbolic;
 import nimblecas.units;
 

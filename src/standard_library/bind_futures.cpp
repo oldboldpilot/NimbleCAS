@@ -4,18 +4,19 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.futures;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::futures::FuturesSpec> {
+    static constexpr std::string_view name = "a record of spot, rate, dividend_yield, storage_cost, convenience_yield, time_to_expiry, contract_size, tick_size";
+    static constexpr auto members = std::to_array<std::string_view>({"spot", "rate", "dividend_yield", "storage_cost", "convenience_yield", "time_to_expiry", "contract_size", "tick_size"});
+    static constexpr bool flat = true;
+    static inline auto visit(auto& x, auto& f) -> void { f("spot", x.spot, false); f("rate", x.rate, false); f("dividend_yield", x.dividend_yield, false); f("storage_cost", x.storage_cost, false); f("convenience_yield", x.convenience_yield, false); f("time_to_expiry", x.time_to_expiry, false); f("contract_size", x.contract_size, false); f("tick_size", x.tick_size, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::futures::FuturesSpec> { return read_struct<nimblecas::futures::FuturesSpec>(v); }
+    static inline auto to(const nimblecas::futures::FuturesSpec& x) -> Value { return Value{Record{Field{"spot", Conversion<std::remove_cvref_t<decltype(x.spot)>>::to(x.spot)}, Field{"rate", Conversion<std::remove_cvref_t<decltype(x.rate)>>::to(x.rate)}, Field{"dividend_yield", Conversion<std::remove_cvref_t<decltype(x.dividend_yield)>>::to(x.dividend_yield)}, Field{"storage_cost", Conversion<std::remove_cvref_t<decltype(x.storage_cost)>>::to(x.storage_cost)}, Field{"convenience_yield", Conversion<std::remove_cvref_t<decltype(x.convenience_yield)>>::to(x.convenience_yield)}, Field{"time_to_expiry", Conversion<std::remove_cvref_t<decltype(x.time_to_expiry)>>::to(x.time_to_expiry)}, Field{"contract_size", Conversion<std::remove_cvref_t<decltype(x.contract_size)>>::to(x.contract_size)}, Field{"tick_size", Conversion<std::remove_cvref_t<decltype(x.tick_size)>>::to(x.tick_size)}}}; }
+};
 template <>
 struct Conversion<nimblecas::futures::MarketState> {
     static constexpr std::string_view name = "one of backwardation, flat, contango, as text";
@@ -26,10 +27,14 @@ struct Conversion<nimblecas::futures::MarketState> {
 }  // namespace nimblecas
 namespace nimblecas::futures {
 static auto bind_futures_0(nimblecas::Library& library) -> void {
+    library.add("futures", "forward_price", [](const FuturesSpec& a0) { return forward_price(a0); });
+    library.add("futures", "futures_price", [](const FuturesSpec& a0) { return futures_price(a0); });
     library.add("futures", "forward_price_discrete_income", [](const double& a0, const double& a1, const double& a2, const double& a3) { return forward_price_discrete_income(a0, a1, a2, a3); });
     library.add("futures", "basis", [](const double& a0, const double& a1) { return basis(a0, a1); });
     library.add("futures", "market_state", [](const double& a0, const double& a1) { return market_state(a0, a1); });
     library.add("futures", "implied_cost_of_carry", [](const double& a0, const double& a1, const double& a2) { return implied_cost_of_carry(a0, a1, a2); });
+    library.add("futures", "implied_convenience_yield", [](const FuturesSpec& a0, const double& a1) { return implied_convenience_yield(a0, a1); });
+    library.add("futures", "forward_contract_value", [](const FuturesSpec& a0, const double& a1) { return forward_contract_value(a0, a1); });
     library.add("futures", "mark_to_market_pnl", [](const double& a0, const double& a1, const double& a2, const double& a3) { return mark_to_market_pnl(a0, a1, a2, a3); });
     library.add("futures", "notional_value", [](const double& a0, const double& a1, const double& a2) { return notional_value(a0, a1, a2); });
     library.add("futures", "tick_value", [](const double& a0, const double& a1) { return tick_value(a0, a1); });

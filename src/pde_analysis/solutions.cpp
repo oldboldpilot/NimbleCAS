@@ -13,12 +13,12 @@ import nimblecas.diff;
 import nimblecas.symint;
 import nimblecas.reader;
 import nimblecas.ratpoly;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.rational_null_space;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.tensor_algebra;
-import nimblecas.operator_theory;
+import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas {
 namespace {
@@ -68,9 +68,9 @@ auto function_derivative(std::size_t k) -> Expr { return Expr::symbol(k == 0 ? "
 
 // --- Evolution and waves -------------------------------------------------------------
 
-auto evolution_symbol(const Pde& pde) -> Result<OperatorSymbol> {
+auto evolution_operator(const Pde& pde) -> Result<std::vector<Rational>> {
     if (pde.variables.size() != 2) {
-        return domain<OperatorSymbol>();
+        return domain<std::vector<Rational>>();
     }
     const auto present = derivatives_in(pde, pde.equation);
     std::vector<Rational> coefficients;
@@ -95,14 +95,13 @@ auto evolution_symbol(const Pde& pde) -> Result<OperatorSymbol> {
         return derivative_symbol(pde, orders).and_then([&](const Expr& name) {
             return differentiate(pde.equation, name.to_string()).and_then(tidy).and_then([&](const Expr& slope) { return add_term(orders, name, slope); });
         });
-    }).and_then([&]() -> Result<OperatorSymbol> {
+    }).and_then([&]() -> Result<std::vector<Rational>> {
         if (!time || time->is_zero() || !proved(Expr::sum(std::move(rest)))) {
-            return unsupported<OperatorSymbol>();
+            return unsupported<std::vector<Rational>>();
         }
         return time->negate()
             .and_then([](const Rational& m) { return Rational::from_int(1).divide(m); })
-            .and_then([&](const Rational& factor) { return RationalPoly::from_coeffs(std::move(coefficients)).scale(factor); })
-            .and_then(symbol_of_operator);
+            .and_then([&](const Rational& factor) { return try_transform(coefficients, [&](const Rational& c) { return c.multiply(factor); }); });
     });
 }
 
@@ -233,9 +232,9 @@ auto term_weights(const Pde& pde) -> Result<std::vector<std::vector<Rational>>> 
         return std::move(out);
     });
 }
-auto to_big(const Rational& r) -> BigRational { return BigRationalPoly::from_ratpoly(RationalPoly::constant(r)).coefficient(0); }
+auto to_big(const Rational& r) -> BigRational { return to_bigratpoly(RationalPoly::constant(r)).coefficient(0); }
 auto to_small(const BigRational& r) -> Result<Rational> {
-    return BigRationalPoly::constant(r).to_ratpoly().transform([](const RationalPoly& p) { return p.coefficient(0); });
+    return to_ratpoly(BigRationalPoly::constant(r)).transform([](const RationalPoly& p) { return p.coefficient(0); });
 }
 
 }  // namespace

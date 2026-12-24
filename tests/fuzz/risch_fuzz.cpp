@@ -10,14 +10,11 @@
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.bigint;
-import nimblecas.bigrational;
 import nimblecas.diff;
-import nimblecas.simplify;
 import nimblecas.expr_operators;
 import nimblecas.risch;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 
 using namespace nimblecas;
 

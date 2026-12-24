@@ -11,7 +11,7 @@ import nimblecas.simplify;
 import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.nlsolve;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.powerseries;
 import nimblecas.ode;

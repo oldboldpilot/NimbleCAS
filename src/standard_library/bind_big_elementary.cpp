@@ -4,14 +4,6 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.big_elementary;
 
@@ -33,6 +25,7 @@ static auto bind_big_elementary_0(nimblecas::Library& library) -> void {
     library.add("big_elementary", "to_string_view", [](const ElementaryFunction& a0) { return to_string_view(a0); });
     library.add("big_elementary", "rounded_elementary", [](const ElementaryFunction& a0, const std::complex<double>& a1) { return rounded_elementary(a0, a1); });
     library.add("big_elementary", "rounded_power", [](const std::complex<double>& a0, const std::complex<double>& a1) { return rounded_power(a0, a1); });
+    library.add("big_elementary", "rounded_modulus", [](const std::complex<double>& a0) { return rounded_modulus(a0); });
     library.add("big_elementary", "rounded_product", [](const std::complex<double>& a0, const std::complex<double>& a1) { return rounded_product(a0, a1); });
     library.add("big_elementary", "rounded_quotient", [](const std::complex<double>& a0, const std::complex<double>& a1) { return rounded_quotient(a0, a1); });
 }

@@ -21,7 +21,7 @@ import nimblecas.symbolic;
 import nimblecas.reader;
 import nimblecas.simplify;
 import nimblecas.latex;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.evalnum;
 

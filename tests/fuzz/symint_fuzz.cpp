@@ -8,8 +8,9 @@
 import std;
 import nimblecas.core;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
-import nimblecas.ratpoly;
+import nimblecas.fuzz_exact.rational;
+import nimblecas.fuzz_exact.symbolic;
+import nimblecas.ratpoly.rational;
 import nimblecas.symbolic;
 import nimblecas.symint;
 

@@ -6,9 +6,12 @@ module nimblecas.lie;
 
 import nimblecas.railway;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.bigrational;
 import nimblecas.matexp;
+import nimblecas.ratpoly;
 
 namespace nimblecas {
 namespace {
@@ -18,7 +21,7 @@ namespace {
 }
 
 [[nodiscard]] auto narrow(const BigRational& v) -> Result<Rational> {
-    return BigRationalPoly::constant(v).to_ratpoly().transform(
+    return to_ratpoly(BigRationalPoly::constant(v)).transform(
         [](const RationalPoly& c) { return c.coefficient(0); });
 }
 
@@ -41,7 +44,7 @@ namespace {
     if (m.rows() == 0) {
         return BigMatrix::zero(0, m.cols());
     }
-    return BigMatrix::from_matrix(m);
+    return to_bigmatrix(m);
 }
 
 [[nodiscard]] auto bracket_of(const BigMatrix& a, const BigMatrix& b) -> Result<BigMatrix> {
@@ -235,7 +238,7 @@ auto lie_series(const Matrix& l, const Matrix& f, const Rational& t, std::int64_
         return make_error<Matrix>(MathError::domain_error);
     }
     return zip_results(widen(l), widen(f)).and_then(unpacked([&](const auto& wl, const auto& wf) -> Result<Matrix> {
-        const BigRational step = BigRationalPoly::from_ratpoly(RationalPoly::constant(t))
+        const BigRational step = to_bigratpoly(RationalPoly::constant(t))
                                      .coefficient(0);
         const BigMatrix zero = BigMatrix::zero(wf.rows(), wf.cols());
         // bracket_k = [L, bracket_{k-1}] and coefficient_k = coefficient_{k-1} t / k. Once either

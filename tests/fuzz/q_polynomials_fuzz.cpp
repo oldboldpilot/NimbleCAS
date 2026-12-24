@@ -5,13 +5,13 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigcombinatorics;
 import nimblecas.q_polynomials;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
 
 using namespace nimblecas;
 

@@ -5,12 +5,11 @@ module nimblecas.quantum_states;
 
 import std;
 import nimblecas.cmatrix;
-import nimblecas.complex;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.eigensolve;
 import nimblecas.gamma_matrices;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 namespace nimblecas {
 

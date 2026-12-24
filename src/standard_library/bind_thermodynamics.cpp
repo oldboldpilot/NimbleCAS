@@ -4,15 +4,9 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
 import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.thermodynamics;
 
 namespace nimblecas {
@@ -33,6 +27,7 @@ static auto bind_thermodynamics_0(nimblecas::Library& library) -> void {
     library.add("thermodynamics", "thermodynamic_derivative", [](const StateVariable& a0, const StateVariable& a1, const StateVariable& a2) { return thermodynamic_derivative(a0, a1, a2); });
     library.add("thermodynamics", "helmholtz_properties", [](const Expr& a0) { return helmholtz_properties(a0); });
     library.add("thermodynamics", "virial_factor", [](const std::span<const double>& a0, const double& a1) { return virial_factor(a0, a1); });
+    library.add("thermodynamics", "virial_pressure_series", [](const std::array<double, 3>& a0, const double& a1) { return virial_pressure_series(a0, a1); });
     library.add("thermodynamics", "clapeyron_slope", [](const double& a0, const double& a1, const double& a2) { return clapeyron_slope(a0, a1, a2); });
     library.add("thermodynamics", "clausius_clapeyron", [](const double& a0, const double& a1, const double& a2, const double& a3) { return clausius_clapeyron(a0, a1, a2, a3); });
     library.add("thermodynamics", "latent_heat_between", [](const double& a0, const double& a1, const double& a2, const double& a3) { return latent_heat_between(a0, a1, a2, a3); });

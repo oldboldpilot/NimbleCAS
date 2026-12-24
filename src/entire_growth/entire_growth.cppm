@@ -44,7 +44,7 @@ enum class EntireFunction : std::uint8_t {
     reciprocal_gamma,                     // reciprocal_gamma(w), or gamma(w)^-1: 1, infinite
     airy_ai, airy_bi,                     // airy_ai, airy_bi: 3/2, 2/3
     bessel_j, bessel_i,                   // bessel_j(n, w), bessel_i(n, w) for whole n: 1, 1
-    error_function,                       // erf, erfc: 2, 1
+    erf, erfc,                            // erf, erfc: 2, 1
     jacobi_theta,                         // jacobi_theta(k, w, q), k from 1 to 4, period pi or 2 pi, for a constant q with 0 < |q| < 1: 2, 1 / log(1 / |q|)
     riemann_xi,                           // riemann_xi: 1, infinite
 };

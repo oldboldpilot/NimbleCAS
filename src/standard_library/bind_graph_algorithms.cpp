@@ -4,29 +4,131 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.graph_algorithms;
 import nimblecas.graph;
+import nimblecas.graph_arguments;
 
 namespace nimblecas {
 template <>
-struct Conversion<nimblecas::Graph> {
-    static inline auto to(const nimblecas::Graph& x) -> Value { return Value{x.to_string()}; }
+struct Conversion<nimblecas::AllPairsPaths> {
+    static inline auto to(const nimblecas::AllPairsPaths& x) -> Value { return Value{Record{Field{"distance", Conversion<std::remove_cvref_t<decltype(x.distance)>>::to(x.distance)}, Field{"negative_cycle", Conversion<std::remove_cvref_t<decltype(x.negative_cycle)>>::to(x.negative_cycle)}}}; }
+};
+template <>
+struct Conversion<nimblecas::Chordality> {
+    static inline auto to(const nimblecas::Chordality& x) -> Value { return Value{Record{Field{"elimination", Conversion<std::remove_cvref_t<decltype(x.elimination)>>::to(x.elimination)}, Field{"hole", Conversion<std::remove_cvref_t<decltype(x.hole)>>::to(x.hole)}}}; }
+};
+template <>
+struct Conversion<nimblecas::Clustering> {
+    static inline auto to(const nimblecas::Clustering& x) -> Value { return Value{Record{Field{"local", Conversion<std::remove_cvref_t<decltype(x.local)>>::to(x.local)}, Field{"average", Conversion<std::remove_cvref_t<decltype(x.average)>>::to(x.average)}, Field{"global", Conversion<std::remove_cvref_t<decltype(x.global)>>::to(x.global)}}}; }
+};
+template <>
+struct Conversion<nimblecas::Components> {
+    static inline auto to(const nimblecas::Components& x) -> Value { return Value{Record{Field{"label", Conversion<std::remove_cvref_t<decltype(x.label)>>::to(x.label)}, Field{"count", Conversion<std::remove_cvref_t<decltype(x.count)>>::to(x.count)}}}; }
+};
+template <>
+struct Conversion<nimblecas::CriticalPath> {
+    static inline auto to(const nimblecas::CriticalPath& x) -> Value { return Value{Record{Field{"earliest", Conversion<std::remove_cvref_t<decltype(x.earliest)>>::to(x.earliest)}, Field{"latest", Conversion<std::remove_cvref_t<decltype(x.latest)>>::to(x.latest)}, Field{"length", Conversion<std::remove_cvref_t<decltype(x.length)>>::to(x.length)}, Field{"path", Conversion<std::remove_cvref_t<decltype(x.path)>>::to(x.path)}}}; }
+};
+template <>
+struct Conversion<nimblecas::Diameter> {
+    static inline auto to(const nimblecas::Diameter& x) -> Value { return Value{Record{Field{"hops", Conversion<std::remove_cvref_t<decltype(x.hops)>>::to(x.hops)}, Field{"from", Conversion<std::remove_cvref_t<decltype(x.from)>>::to(x.from)}, Field{"to", Conversion<std::remove_cvref_t<decltype(x.to)>>::to(x.to)}}}; }
+};
+template <>
+struct Conversion<nimblecas::GraphProduct> {
+    static constexpr std::string_view name = "one of cartesian, tensor, strong, lexicographic, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::GraphProduct>>({{"cartesian", nimblecas::GraphProduct::cartesian}, {"tensor", nimblecas::GraphProduct::tensor}, {"strong", nimblecas::GraphProduct::strong}, {"lexicographic", nimblecas::GraphProduct::lexicographic}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::GraphProduct> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::GraphProduct x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::GraphRoute> {
+    static inline auto to(const nimblecas::GraphRoute& x) -> Value { return Value{Record{Field{"vertices", Conversion<std::remove_cvref_t<decltype(x.vertices)>>::to(x.vertices)}, Field{"edges", Conversion<std::remove_cvref_t<decltype(x.edges)>>::to(x.edges)}, Field{"length", Conversion<std::remove_cvref_t<decltype(x.length)>>::to(x.length)}}}; }
+};
+template <>
+struct Conversion<nimblecas::MeanCycle> {
+    static inline auto to(const nimblecas::MeanCycle& x) -> Value { return Value{Record{Field{"edges", Conversion<std::remove_cvref_t<decltype(x.edges)>>::to(x.edges)}, Field{"weight", Conversion<std::remove_cvref_t<decltype(x.weight)>>::to(x.weight)}}}; }
+};
+template <>
+struct Conversion<nimblecas::Planarity> {
+    static inline auto to(const nimblecas::Planarity& x) -> Value { return Value{Record{Field{"planar", Conversion<std::remove_cvref_t<decltype(x.planar)>>::to(x.planar)}, Field{"rotation", Conversion<std::remove_cvref_t<decltype(x.rotation)>>::to(x.rotation)}, Field{"kuratowski", Conversion<std::remove_cvref_t<decltype(x.kuratowski)>>::to(x.kuratowski)}}}; }
+};
+template <>
+struct Conversion<nimblecas::RouteLength> {
+    static constexpr std::string_view name = "one of hops, weights, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::RouteLength>>({{"hops", nimblecas::RouteLength::hops}, {"weights", nimblecas::RouteLength::weights}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::RouteLength> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::RouteLength x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::SpanningForest> {
+    static inline auto to(const nimblecas::SpanningForest& x) -> Value { return Value{Record{Field{"edges", Conversion<std::remove_cvref_t<decltype(x.edges)>>::to(x.edges)}, Field{"weight", Conversion<std::remove_cvref_t<decltype(x.weight)>>::to(x.weight)}}}; }
+};
+template <>
+struct Conversion<nimblecas::VertexDegrees> {
+    static inline auto to(const nimblecas::VertexDegrees& x) -> Value { return Value{Record{Field{"out", Conversion<std::remove_cvref_t<decltype(x.out)>>::to(x.out)}, Field{"in", Conversion<std::remove_cvref_t<decltype(x.in)>>::to(x.in)}}}; }
+};
+template <>
+struct Conversion<nimblecas::VertexSubset> {
+    static inline auto to(const nimblecas::VertexSubset& x) -> Value { return Value{Record{Field{"vertices", Conversion<std::remove_cvref_t<decltype(x.vertices)>>::to(x.vertices)}, Field{"bound", Conversion<std::remove_cvref_t<decltype(x.bound)>>::to(x.bound)}}}; }
+};
+template <>
+struct Conversion<nimblecas::WeightedMatching> {
+    static inline auto to(const nimblecas::WeightedMatching& x) -> Value { return Value{Record{Field{"edges", Conversion<std::remove_cvref_t<decltype(x.edges)>>::to(x.edges)}, Field{"weight", Conversion<std::remove_cvref_t<decltype(x.weight)>>::to(x.weight)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_graph_algorithms_0(nimblecas::Library& library) -> void {
+    library.add("graph_algorithms", "johnson_all_pairs", [](const Graph& a0) { return johnson_all_pairs(a0); });
+    library.add("graph_algorithms", "k_shortest_routes", [](const Graph& a0, const Vertex& a1, const Vertex& a2, const std::size_t& a3) { return k_shortest_routes(a0, a1, a2, a3); });
+    library.add("graph_algorithms", "longest_route_in_dag", [](const Graph& a0) { return longest_route_in_dag(a0); });
+    library.add("graph_algorithms", "critical_path", [](const Graph& a0, const std::span<const std::int64_t>& a1) { return critical_path(a0, a1); });
+    library.add("graph_algorithms", "minimum_mean_cycle", [](const Graph& a0) { return minimum_mean_cycle(a0); });
+    library.add("graph_algorithms", "diameter", [](const Graph& a0) { return diameter(a0); });
+    library.add("graph_algorithms", "shortest_cycle", [](const Graph& a0) { return shortest_cycle(a0); });
+    library.add("graph_algorithms", "gomory_hu_tree", [](const Graph& a0) { return gomory_hu_tree(a0); });
+    library.add("graph_algorithms", "immediate_dominators", [](const Graph& a0, const Vertex& a1) { return immediate_dominators(a0, a1); });
+    library.add("graph_algorithms", "transitive_reduction", [](const Graph& a0) { return transitive_reduction(a0); });
+    library.add("graph_algorithms", "minimum_arborescence", [](const Graph& a0, const Vertex& a1) { return minimum_arborescence(a0, a1); });
+    library.add("graph_algorithms", "steiner_tree", [](const Graph& a0, const std::span<const Vertex>& a1) { return steiner_tree(a0, a1); });
+    library.add("graph_algorithms", "approximate_steiner_tree", [](const Graph& a0, const std::span<const Vertex>& a1) { return approximate_steiner_tree(a0, a1); });
+    library.add("graph_algorithms", "vertex_degrees", [](const Graph& a0) { return vertex_degrees(a0); });
+    library.add("graph_algorithms", "closeness_centrality", [](const Graph& a0, const RouteLength& a1) { return closeness_centrality(a0, a1); });
+    library.add("graph_algorithms", "closeness_centrality", [](const Graph& a0) { return closeness_centrality(a0); });
+    library.add("graph_algorithms", "betweenness_centrality", [](const Graph& a0, const RouteLength& a1) { return betweenness_centrality(a0, a1); });
+    library.add("graph_algorithms", "betweenness_centrality", [](const Graph& a0) { return betweenness_centrality(a0); });
+    library.add("graph_algorithms", "core_numbers", [](const Graph& a0) { return core_numbers(a0); });
+    library.add("graph_algorithms", "triangle_counts", [](const Graph& a0) { return triangle_counts(a0); });
+    library.add("graph_algorithms", "clustering", [](const Graph& a0) { return clustering(a0); });
+    library.add("graph_algorithms", "modularity", [](const Graph& a0, const std::span<const std::size_t>& a1) { return modularity(a0, a1); });
+    library.add("graph_algorithms", "louvain_communities", [](const Graph& a0, const std::uint64_t& a1) { return louvain_communities(a0, a1); });
+    library.add("graph_algorithms", "louvain_communities", [](const Graph& a0) { return louvain_communities(a0); });
+    library.add("graph_algorithms", "label_propagation", [](const Graph& a0, const std::uint64_t& a1, const std::uint64_t& a2) { return label_propagation(a0, a1, a2); });
+    library.add("graph_algorithms", "label_propagation", [](const Graph& a0, const std::uint64_t& a1) { return label_propagation(a0, a1); });
+    library.add("graph_algorithms", "label_propagation", [](const Graph& a0) { return label_propagation(a0); });
+    library.add("graph_algorithms", "planarity", [](const Graph& a0) { return planarity(a0); });
+    library.add("graph_algorithms", "chordality", [](const Graph& a0) { return chordality(a0); });
+    library.add("graph_algorithms", "maximal_cliques", [](const Graph& a0, const std::size_t& a1) { return maximal_cliques(a0, a1); });
+    library.add("graph_algorithms", "maximal_cliques", [](const Graph& a0) { return maximal_cliques(a0); });
+    library.add("graph_algorithms", "maximum_independent_set", [](const Graph& a0, const std::uint64_t& a1) { return maximum_independent_set(a0, a1); });
+    library.add("graph_algorithms", "maximum_independent_set", [](const Graph& a0) { return maximum_independent_set(a0); });
+    library.add("graph_algorithms", "minimum_vertex_cover", [](const Graph& a0, const std::uint64_t& a1) { return minimum_vertex_cover(a0, a1); });
+    library.add("graph_algorithms", "minimum_vertex_cover", [](const Graph& a0) { return minimum_vertex_cover(a0); });
+    library.add("graph_algorithms", "minimum_dominating_set", [](const Graph& a0, const std::uint64_t& a1) { return minimum_dominating_set(a0, a1); });
+    library.add("graph_algorithms", "minimum_dominating_set", [](const Graph& a0) { return minimum_dominating_set(a0); });
+    library.add("graph_algorithms", "minimum_feedback_vertex_set", [](const Graph& a0, const std::uint64_t& a1) { return minimum_feedback_vertex_set(a0, a1); });
+    library.add("graph_algorithms", "minimum_feedback_vertex_set", [](const Graph& a0) { return minimum_feedback_vertex_set(a0); });
+    library.add("graph_algorithms", "maximum_weight_matching", [](const Graph& a0, const bool& a1) { return maximum_weight_matching(a0, a1); });
+    library.add("graph_algorithms", "maximum_weight_matching", [](const Graph& a0) { return maximum_weight_matching(a0); });
+    library.add("graph_algorithms", "chinese_postman", [](const Graph& a0) { return chinese_postman(a0); });
+    library.add("graph_algorithms", "complement_graph", [](const Graph& a0) { return complement_graph(a0); });
+    library.add("graph_algorithms", "line_graph", [](const Graph& a0) { return line_graph(a0); });
+    library.add("graph_algorithms", "graph_product", [](const Graph& a0, const Graph& a1, const GraphProduct& a2) { return graph_product(a0, a1, a2); });
     library.add("graph_algorithms", "hypercube_graph", [](const std::size_t& a0) { return hypercube_graph(a0); });
     library.add("graph_algorithms", "kneser_graph", [](const std::size_t& a0, const std::size_t& a1) { return kneser_graph(a0, a1); });
     library.add("graph_algorithms", "circulant_graph", [](const std::size_t& a0, const std::span<const std::size_t>& a1) { return circulant_graph(a0, a1); });
+    library.add("graph_algorithms", "tree_from_pruefer_code", [](const std::span<const Vertex>& a0) { return tree_from_pruefer_code(a0); });
+    library.add("graph_algorithms", "pruefer_code", [](const Graph& a0) { return pruefer_code(a0); });
     library.add("graph_algorithms", "erdos_renyi_graph", [](const std::size_t& a0, const double& a1, const std::uint64_t& a2) { return erdos_renyi_graph(a0, a1, a2); });
     library.add("graph_algorithms", "barabasi_albert_graph", [](const std::size_t& a0, const std::size_t& a1, const std::uint64_t& a2) { return barabasi_albert_graph(a0, a1, a2); });
     library.add("graph_algorithms", "watts_strogatz_graph", [](const std::size_t& a0, const std::size_t& a1, const double& a2, const std::uint64_t& a3) { return watts_strogatz_graph(a0, a1, a2, a3); });

@@ -23,7 +23,6 @@ export module nimblecas.bigratpoly;
 import std;
 import nimblecas.core;
 import nimblecas.bigrational;
-import nimblecas.ratpoly;  // for the from_ratpoly / to_ratpoly int64 <-> bignum bridge
 
 export namespace nimblecas {
 
@@ -48,10 +47,6 @@ public:
     [[nodiscard]] static auto monomial(const BigRational& coeff, std::size_t degree)
         -> BigRationalPoly;
     [[nodiscard]] static constexpr auto zero() -> BigRationalPoly { return BigRationalPoly{}; }
-
-    // Lift an int64 RationalPoly into the bignum tier. Each int64 Rational coefficient is
-    // already canonical (den > 0, reduced), so the widening is exact and cannot fail.
-    [[nodiscard]] static auto from_ratpoly(const RationalPoly& p) -> BigRationalPoly;
 
     [[nodiscard]] constexpr auto is_zero() const noexcept -> bool { return coeffs_.empty(); }
     [[nodiscard]] constexpr auto degree() const noexcept -> std::int64_t {
@@ -88,10 +83,6 @@ public:
     [[nodiscard]] auto divide(const BigRationalPoly& divisor) const -> Result<BigRatPolyDivMod>;
     // Monic greatest common divisor via the Euclidean algorithm (gcd(0,0) == 0).
     [[nodiscard]] auto gcd(const BigRationalPoly& o) const -> Result<BigRationalPoly>;
-
-    // Narrow back down to the int64 RationalPoly tier. Fails with MathError::overflow when
-    // any coefficient's numerator or denominator no longer fits an int64.
-    [[nodiscard]] auto to_ratpoly() const -> Result<RationalPoly>;
 
     [[nodiscard]] constexpr auto is_equal(const BigRationalPoly& o) const -> bool {
         return coeffs_ == o.coeffs_;

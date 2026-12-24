@@ -9,9 +9,10 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.matrix;
+import nimblecas.fuzz_exact.rational;
 import nimblecas.matrix;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 using namespace nimblecas;
 

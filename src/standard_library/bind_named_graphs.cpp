@@ -4,23 +4,12 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.named_graphs;
 import nimblecas.graph;
+import nimblecas.graph_arguments;
 
 namespace nimblecas {
-template <>
-struct Conversion<nimblecas::Graph> {
-    static inline auto to(const nimblecas::Graph& x) -> Value { return Value{x.to_string()}; }
-};
 template <>
 struct Conversion<nimblecas::named_graphs::ChessPiece> {
     static constexpr std::string_view name = "one of king, queen, rook, bishop, knight, as text";
@@ -90,6 +79,7 @@ static auto bind_named_graphs_0(nimblecas::Library& library) -> void {
     library.add("named_graphs", "paley_graph", [](const std::uint64_t& a0) { return paley_graph(a0); });
     library.add("named_graphs", "transitive_tournament", [](const std::size_t& a0) { return transitive_tournament(a0); });
     library.add("named_graphs", "permutation_graph", [](const std::span<const std::size_t>& a0) { return permutation_graph(a0); });
+    library.add("named_graphs", "interval_graph", [](const std::span<const std::pair<std::int64_t, std::int64_t>>& a0) { return interval_graph(a0); });
     library.add("named_graphs", "threshold_graph", [](const std::vector<bool>& a0) { return threshold_graph(a0); });
     library.add("named_graphs", "dipole_graph", [](const std::size_t& a0) { return dipole_graph(a0); });
     library.add("named_graphs", "bouquet_graph", [](const std::size_t& a0) { return bouquet_graph(a0); });

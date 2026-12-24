@@ -31,6 +31,7 @@ the sign that it has beside the point.
 | `RoundedValue` | A struct with `value` (a `std::complex<double>`) and `rounds` (how many precisions were tried; 0 for a power that needs no computation) |
 | `rounded_elementary(f, z)` | The function `f` applied to `z`, each part rounded to the nearest double |
 | `rounded_power(z, w)` | The power `z^w` rounded to the nearest double |
+| `rounded_modulus(z)` | The modulus of `z` rounded to the nearest double, with the imaginary part 0 |
 | `rounded_product(a, b)` | The product `a * b`, each part rounded to the nearest double |
 | `rounded_quotient(a, b)` | The quotient `a / b`, each part rounded to the nearest double |
 
@@ -51,7 +52,7 @@ exactly; for every other z it is not a rational multiple of pi.
 | Error | When |
 |---|---|
 | `domain_error` | a pole or a logarithmic branch point (`log(0)`, `atanh(1)`, `cot(0)`), `0^w` with Re w <= 0 except w = 0, `prec` below 2, a double that is not finite |
-| `overflow` | an exponent out of reach: a result or an argument beyond 2^(2^58), or an argument of `sin` and `cos` beyond 2^(2^20) |
+| `overflow` | an exponent out of reach: a result or an argument beyond 2^(2^58), or an argument of `sin` and `cos` beyond 2^(2^20). The functions for doubles do not return it: a part beyond the range is an infinity. |
 | `not_converged` | the limit of the repetition was reached |
 | `not_implemented` | `prec` above 16000, or an exponent of `z^w` beyond 2^40000 |
 

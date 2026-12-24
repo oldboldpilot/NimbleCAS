@@ -4,7 +4,7 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.statinfer;
 import nimblecas.testing;

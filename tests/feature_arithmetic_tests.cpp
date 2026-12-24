@@ -17,7 +17,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.int128;
 import nimblecas.bigint;
@@ -27,6 +27,7 @@ import nimblecas.doubledouble;
 import nimblecas.bigcombinatorics;
 import nimblecas.bigpowerseries;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 import nimblecas.bigeigen;
 import nimblecas.constants;
 import nimblecas.numbertheory;
@@ -521,7 +522,7 @@ auto main() -> int {
                   t.expect(!m64.determinant().has_value(),
                            "int64 Matrix determinant 10^30 overflows");
 
-                  t.with(BigMatrix::from_matrix(m64), "from_matrix gives a value", [&](const auto& mbig) {  // exact promotion
+                  t.with(to_bigmatrix(m64), "to_bigmatrix gives a value", [&](const auto& mbig) {  // exact promotion
                       const auto expected = BigRational::from_bigint(biv(10).pow(30));
                       t.expect(mbig.determinant() == expected,
                                "BigMatrix determinant == 10^30 exactly");

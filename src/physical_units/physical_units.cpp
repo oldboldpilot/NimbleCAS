@@ -6,7 +6,7 @@ import std;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.symbolic;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.simplify;

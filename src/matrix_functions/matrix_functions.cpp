@@ -8,12 +8,11 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
-import nimblecas.symbolic;
-import nimblecas.simplify;
 import nimblecas.eigen;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.rational_tools;
 
 namespace nimblecas {
@@ -57,7 +56,7 @@ namespace {
 
 [[nodiscard]] auto at_matrix(const BigRationalPoly& p, const Matrix& a) -> Result<Matrix> {
     const Matrix one = Matrix::identity(a.rows());
-    return p.to_ratpoly().and_then([&](const RationalPoly& exact) {
+    return to_ratpoly(p).and_then([&](const RationalPoly& exact) {
         return try_fold(exact.coefficients() | std::views::reverse, Matrix::zero(a.rows(), a.rows()), [&](const Matrix& sum, const Rational& c) { return sum.multiply(a) + one.scale(c); });
     });
 }
@@ -243,7 +242,7 @@ namespace {
             .and_then([&] {
                 out.quadratic = true;
                 // A square: the roots were missed.
-                return is_square_rational(out.beta) ? make_error<BigRationalPoly>(MathError::not_implemented) : root_modulo(BigRationalPoly::from_ratpoly(monic), power, multiplicity);
+                return is_square_rational(out.beta) ? make_error<BigRationalPoly>(MathError::not_implemented) : root_modulo(to_bigratpoly(monic), power, multiplicity);
             });
     }).and_then([&](const BigRationalPoly& root) {
         return zip_results(at_matrix(root, a) * out.projector, out.projector.scale(out.alpha)).and_then(unpacked([&](const Matrix& semisimple, const Matrix& shift) {
@@ -267,14 +266,14 @@ namespace {
 
 [[nodiscard]] auto component_of(const Matrix& a, const RationalPoly& chi, const RationalPoly& factor,
                                 std::int64_t multiplicity) -> Result<SpectralComponent> {
-    const auto p = BigRationalPoly::from_ratpoly(factor);
+    const auto p = to_bigratpoly(factor);
     auto power = BigRationalPoly::constant(BigRational::from_int(1));
     for (std::int64_t i = 0; i < multiplicity; ++i) {
         power = power.multiply(p);
     }
     SpectralComponent out;
     // The idempotent: 1 modulo p^m and 0 modulo chi / p^m.
-    return BigRationalPoly::from_ratpoly(chi)
+    return to_bigratpoly(chi)
         .divide(power)
         .and_then([&](const BigRatPolyDivMod& cofactor) {
             return inverse_mod(cofactor.quotient, power).and_then([&](const BigRationalPoly& u) { return at_matrix(u.multiply(cofactor.quotient), a); });
@@ -288,15 +287,6 @@ namespace {
         .transform([&] { return std::move(out); });
 }
 
-// N^j P / j! for j below the index.
-[[nodiscard]] auto nilpotent_powers(const SpectralComponent& c) -> Result<std::vector<Matrix>> {
-    std::vector<Matrix> out{c.projector};
-    return try_for_each(std::views::iota(1UZ, std::max(c.index, 1UZ)), [&](std::size_t j) {
-        return zip_results(out.back().multiply(c.nilpotent), Rational::make(1, static_cast<std::int64_t>(j)))
-            .and_then(unpacked([](const Matrix& m, const Rational& inverse) { return m.scale(inverse); }))
-            .transform([&](Matrix next) { out.push_back(std::move(next)); });
-    }).transform([&] { return std::move(out); });
-}
 
 // --- Canonical exponential forms ----------------------------------------------------
 
@@ -353,57 +343,9 @@ private:
     std::map<Key, Matrix, KeyLess> terms_;
 };
 
-[[nodiscard]] auto rational_expr(const Rational& r) -> Result<Expr> {
-    return Expr::rational(r.numerator(), r.denominator());
-}
-
 [[nodiscard]] auto to_real(const Rational& r) -> double {
     return static_cast<double>(r.numerator()) / static_cast<double>(r.denominator());
 }
-
-[[nodiscard]] auto simplified_rows(const std::vector<std::vector<Expr>>& terms, std::size_t cols)
-    -> Result<std::vector<std::vector<Expr>>> {
-    const auto entry = [&](std::size_t k) { return simplify(terms.at(k).empty() ? Expr::integer(0) : Expr::sum(terms.at(k))); };
-    return try_transform(std::views::iota(0UZ, cols == 0 ? 0 : terms.size() / cols), [&](std::size_t i) { return try_transform(std::views::iota(i * cols, (i + 1) * cols), entry); });
-}
-
-// Appends scalar * m(i, j) to entry (i, j) of the flat list of term lists.
-[[nodiscard]] auto scatter(std::vector<std::vector<Expr>>& entries, const Matrix& m,
-                           const Expr& scalar) -> Result<void> {
-    return try_for_each(std::views::iota(0UZ, m.rows() * m.cols()), [&](std::size_t k) {
-        const Rational& value = m.at(k / m.cols(), k % m.cols());
-        return value.is_zero() ? Result<void>{} : rational_expr(value).transform([&](Expr c) { entries.at(k).push_back(Expr::product({std::move(c), scalar})); });
-    });
-}
-
-// --- BCH ------------------------------------------------------------------------
-
-// A series in the free associative algebra, holding for a word of length n its coefficient
-// times n!, an integer. int64 suffices up to degree kMaxBchDegree.
-using Series = std::map<std::string, std::int64_t>;
-
-[[nodiscard]] auto choose(std::size_t n, std::size_t k) -> std::int64_t {
-    std::int64_t out = 1;
-    for (std::size_t i = 1; i <= k; ++i) {
-        out = out * static_cast<std::int64_t>(n - k + i) / static_cast<std::int64_t>(i);
-    }
-    return out;
-}
-
-[[nodiscard]] auto series_product(const Series& a, const Series& b, std::size_t degree) -> Series {
-    Series out;
-    for (const auto& [u, x] : a) {
-        for (const auto& [v, y] : b) {
-            if (u.size() + v.size() <= degree) {
-                const std::string word = u + v;
-                out[word] += x * y * choose(word.size(), u.size());
-            }
-        }
-    }
-    return out;
-}
-
-[[nodiscard]] auto bracket(const Matrix& a, const Matrix& b) -> Result<Matrix> { return a.multiply(b) - b.multiply(a); }
 
 }  // namespace
 
@@ -412,12 +354,24 @@ auto spectral_decomposition(const Matrix& a) -> Result<std::vector<SpectralCompo
         return make_error<std::vector<SpectralComponent>>(MathError::domain_error);
     }
     return characteristic_polynomial_int64(a).and_then([&](const RationalPoly& chi) {
-        return small_factors(BigRationalPoly::from_ratpoly(chi)).and_then([&](const std::vector<std::pair<BigRationalPoly, std::int64_t>>& factors) {
+        return small_factors(to_bigratpoly(chi)).and_then([&](const std::vector<std::pair<BigRationalPoly, std::int64_t>>& factors) {
             return try_transform(factors, [&](const auto& factor) {
-                return factor.first.to_ratpoly().and_then([&](const RationalPoly& f) { return component_of(a, chi, f, factor.second); });
+                return to_ratpoly(factor.first).and_then([&](const RationalPoly& f) { return component_of(a, chi, f, factor.second); });
             });
         });
     });
+}
+
+auto nilpotent_powers(const SpectralComponent& c) -> Result<std::vector<Matrix>> {
+    if (c.index > c.projector.rows()) {
+        return make_error<std::vector<Matrix>>(MathError::domain_error);
+    }
+    std::vector<Matrix> out{c.projector};
+    return try_for_each(std::views::iota(1UZ, std::max(c.index, 1UZ)), [&](std::size_t j) {
+        return zip_results(out.back().multiply(c.nilpotent), Rational::make(1, static_cast<std::int64_t>(j)))
+            .and_then(unpacked([](const Matrix& m, const Rational& inverse) { return m.scale(inverse); }))
+            .transform([&](Matrix next) { out.push_back(std::move(next)); });
+    }).transform([&] { return std::move(out); });
 }
 
 auto exponential_form(const Matrix& a) -> Result<ExponentialForm> {
@@ -509,157 +463,6 @@ auto evaluate_form(const ExponentialForm& f, double t) -> Result<std::vector<dou
         return make_error<Out>(MathError::overflow);
     }
     return out;
-}
-
-namespace {
-
-// t^power e^(alpha t), times the cosine or the sine over w for w = sqrt(|beta|).
-[[nodiscard]] auto scalar_of(const ExponentialTerm& term, const Expr& t) -> Result<Expr> {
-    const bool circular = term.beta.numerator() < 0;
-    const auto frequency = (circular ? term.beta.negate() : Result<Rational>{term.beta}).and_then(rational_expr);
-    return zip_results(rational_expr(term.alpha), frequency, Expr::rational(1, 2)).transform(unpacked([&](const Expr& alpha, const Expr& square, const Expr& half) {
-        std::vector<Expr> factors;
-        if (term.power > 0) {
-            factors.push_back(Expr::power(t, Expr::integer(static_cast<std::int64_t>(term.power))));
-        }
-        if (!term.alpha.is_zero()) {
-            factors.push_back(Expr::apply("exp", {Expr::product({alpha, t})}));
-        }
-        if (term.kind != ExpKind::plain) {
-            const Expr w = Expr::power(square, half);
-            const Expr angle = Expr::product({w, t});
-            const bool cosine = term.kind == ExpKind::cosine;
-            factors.push_back(Expr::apply(cosine ? (circular ? "cos" : "cosh") : (circular ? "sin" : "sinh"), {angle}));
-            if (!cosine) {
-                factors.push_back(Expr::power(w, Expr::integer(-1)));
-            }
-        }
-        return factors.empty() ? Expr::integer(1) : Expr::product(std::move(factors));
-    }));
-}
-
-}  // namespace
-
-auto form_to_expr(const ExponentialForm& f, const std::string& t)
-    -> Result<std::vector<std::vector<Expr>>> {
-    const Expr var = Expr::symbol(t);
-    std::vector<std::vector<Expr>> entries(f.rows * f.cols);
-    return try_for_each(f.terms, [&](const ExponentialTerm& term) {
-        return scalar_of(term, var).and_then([&](const Expr& scalar) { return scatter(entries, term.coefficient, scalar); });
-    }).and_then([&] { return simplified_rows(entries, f.cols); });
-}
-
-auto primary_matrix_function(const Matrix& a, const SymbolicDerivatives& f)
-    -> Result<std::vector<std::vector<Expr>>> {
-    using Out = std::vector<std::vector<Expr>>;
-    if (!f) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    std::vector<std::vector<Expr>> entries(a.rows() * a.cols());
-    // f(alpha + J) with J^2 = beta: the even and odd parts in root = sqrt(beta).
-    const auto add_pair = [&](const SpectralComponent& c, const Matrix& m, std::size_t j, const Expr& alpha, const Expr& beta, const Expr& half) {
-        const Expr minus_one = Expr::integer(-1);
-        const Expr root = Expr::power(beta, half);
-        return zip_results(f(j, Expr::sum({alpha, root})), f(j, Expr::sum({alpha, Expr::product({minus_one, root})})), c.rotation.multiply(m), Expr::rational(-1, 2))
-            .and_then(unpacked([&](const Expr& plus, const Expr& minus, const Matrix& jm, const Expr& minus_half) {
-                const Expr even = Expr::product({half, Expr::sum({plus, minus})});
-                const Expr odd = Expr::product({half, Expr::power(beta, minus_half), Expr::sum({plus, Expr::product({minus_one, minus})})});
-                return scatter(entries, m, even).and_then([&] { return scatter(entries, jm, odd); });
-            }));
-    };
-    const auto add_component = [&](const SpectralComponent& c) {
-        return zip_results(nilpotent_powers(c), rational_expr(c.alpha), rational_expr(c.beta), Expr::rational(1, 2)).and_then(unpacked([&](const std::vector<Matrix>& powers, const Expr& alpha, const Expr& beta, const Expr& half) {
-            if (c.quadratic && c.beta.numerator() < 0) {
-                return make_error<void>(MathError::not_implemented);
-            }
-            return try_for_each(std::views::iota(0UZ, powers.size()), [&](std::size_t j) {
-                const Matrix& m = powers.at(j);
-                return c.quadratic ? add_pair(c, m, j, alpha, beta, half) : f(j, alpha).and_then([&](const Expr& value) { return scatter(entries, m, value); });
-            });
-        }));
-    };
-    return spectral_decomposition(a)
-        .and_then([&](const std::vector<SpectralComponent>& parts) { return try_for_each(parts, add_component); })
-        .and_then([&] { return simplified_rows(entries, a.cols()); });
-}
-
-auto bch_series(std::size_t max_degree) -> Result<std::vector<std::vector<LieTerm>>> {
-    using Out = std::vector<std::vector<LieTerm>>;
-    if (max_degree == 0 || max_degree > kMaxBchDegree) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    // W = e^X e^Y - 1.
-    Series w;
-    for (std::size_t i = 0; i <= max_degree; ++i) {
-        for (std::size_t j = 0; i + j <= max_degree; ++j) {
-            if (i + j > 0) {
-                w.emplace(std::string(i, 'X') + std::string(j, 'Y'), choose(i + j, i));
-            }
-        }
-    }
-    // Z = log(1 + W), times the least common multiple of 1 .. kMaxBchDegree.
-    constexpr std::int64_t kScale = 2520;
-    Series z;
-    Series power = w;
-    for (std::size_t k = 1; k <= max_degree; ++k) {
-        const std::int64_t c = (k % 2 == 1 ? kScale : -kScale) / static_cast<std::int64_t>(k);
-        for (const auto& [word, x] : power) {
-            z[word] += x * c;
-        }
-        if (k < max_degree) {
-            power = series_product(power, w, max_degree);
-        }
-    }
-    // Dynkin: a Lie element of degree d is 1/d times the bracketing of its words.
-    std::vector<std::map<std::string, std::int64_t>> lie(max_degree);
-    for (const auto& [word, x] : z) {
-        std::string key = word;
-        std::int64_t c = x;
-        if (key.size() >= 2) {
-            auto last = key.back();
-            auto before = key.at(key.size() - 2);
-            if (last == before) {
-                continue;
-            }
-            if (before == 'Y') {
-                key.replace(key.size() - 2, 2, "XY");
-                c = -c;
-            }
-        }
-        lie.at(word.size() - 1)[key] += c;
-    }
-    std::int64_t factorial = 1;
-    return try_transform(std::views::iota(std::int64_t{1}, std::ssize(lie) + std::int64_t{1}), [&](std::int64_t d) {
-        factorial *= d;
-        const auto below = BigInt::from_i64(kScale * factorial * d);
-        const auto occurs = [](const auto& entry) { return entry.second != 0; };
-        return try_transform(lie.at(static_cast<std::size_t>(d - 1)) | std::views::filter(occurs), [&](const auto& entry) {
-            return BigRational::make(BigInt::from_i64(entry.second), below).transform([&](BigRational q) { return LieTerm{.word = entry.first, .coefficient = std::move(q)}; });
-        });
-    });
-}
-
-auto bch_matrices(const Matrix& x, const Matrix& y, std::size_t max_degree)
-    -> Result<std::vector<Matrix>> {
-    if (!x.is_square() || !y.is_square() || x.rows() != y.rows() || x.rows() == 0) {
-        return make_error<std::vector<Matrix>>(MathError::domain_error);
-    }
-    // Words share suffixes, whose brackets are computed once.
-    std::map<std::string, Matrix> memo{{"X", x}, {"Y", y}};
-    const auto value = [&](const std::string& word) {
-        return try_for_each(std::views::iota(2UZ, std::max(word.size(), 1UZ) + 1), [&](std::size_t length) {
-            const std::string suffix = word.substr(word.size() - length);
-            return memo.contains(suffix) ? Result<void>{} : bracket(suffix.front() == 'X' ? x : y, memo.at(suffix.substr(1))).transform([&](Matrix m) { memo.emplace(suffix, std::move(m)); });
-        }).transform([&] { return memo.at(word); });
-    };
-    const auto coefficient = [](const LieTerm& term) { return BigRationalPoly::constant(term.coefficient).to_ratpoly().transform([](const RationalPoly& c) { return c.coefficient(0); }); };
-    return bch_series(max_degree).and_then([&](const std::vector<std::vector<LieTerm>>& series) {
-        return try_transform(series, [&](const std::vector<LieTerm>& degree) {
-            return try_fold(degree, Matrix::zero(x.rows(), x.rows()), [&](const Matrix& sum, const LieTerm& term) {
-                return zip_results(coefficient(term), value(term.word)).and_then(unpacked([&](const Rational& c, const Matrix& m) { return sum + m.scale(c); }));
-            });
-        });
-    });
 }
 
 }  // namespace nimblecas

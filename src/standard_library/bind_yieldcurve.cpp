@@ -4,24 +4,33 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.yieldcurve;
+import nimblecas.finance.date;
+import nimblecas.date_arguments;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::finance::DayCount> {
+    static constexpr std::string_view name = "one of thirty_360, actual_actual_isda, actual_360, actual_365, thirty_360e, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::finance::DayCount>>({{"thirty_360", nimblecas::finance::DayCount::thirty_360}, {"actual_actual_isda", nimblecas::finance::DayCount::actual_actual_isda}, {"actual_360", nimblecas::finance::DayCount::actual_360}, {"actual_365", nimblecas::finance::DayCount::actual_365}, {"thirty_360e", nimblecas::finance::DayCount::thirty_360e}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::finance::DayCount> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::finance::DayCount x) -> Value { return enumerator_to(x, table); }
+};
 template <>
 struct Conversion<nimblecas::yieldcurve::Compounding> {
     static constexpr std::string_view name = "one of continuous, annual, semiannual, k_per_year, as text";
     static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::yieldcurve::Compounding>>({{"continuous", nimblecas::yieldcurve::Compounding::continuous}, {"annual", nimblecas::yieldcurve::Compounding::annual}, {"semiannual", nimblecas::yieldcurve::Compounding::semiannual}, {"k_per_year", nimblecas::yieldcurve::Compounding::k_per_year}});
     static inline auto from(const Value& v) -> std::optional<nimblecas::yieldcurve::Compounding> { return enumerator_from(v, table); }
     static inline auto to(nimblecas::yieldcurve::Compounding x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::yieldcurve::NelsonSiegel> {
+    static inline auto to(const nimblecas::yieldcurve::NelsonSiegel& x) -> Value { return Value{Record{Field{"beta0", Conversion<std::remove_cvref_t<decltype(x.beta0)>>::to(x.beta0)}, Field{"beta1", Conversion<std::remove_cvref_t<decltype(x.beta1)>>::to(x.beta1)}, Field{"beta2", Conversion<std::remove_cvref_t<decltype(x.beta2)>>::to(x.beta2)}, Field{"tau", Conversion<std::remove_cvref_t<decltype(x.tau)>>::to(x.tau)}}}; }
+};
+template <>
+struct Conversion<nimblecas::yieldcurve::Svensson> {
+    static inline auto to(const nimblecas::yieldcurve::Svensson& x) -> Value { return Value{Record{Field{"beta0", Conversion<std::remove_cvref_t<decltype(x.beta0)>>::to(x.beta0)}, Field{"beta1", Conversion<std::remove_cvref_t<decltype(x.beta1)>>::to(x.beta1)}, Field{"beta2", Conversion<std::remove_cvref_t<decltype(x.beta2)>>::to(x.beta2)}, Field{"beta3", Conversion<std::remove_cvref_t<decltype(x.beta3)>>::to(x.beta3)}, Field{"tau1", Conversion<std::remove_cvref_t<decltype(x.tau1)>>::to(x.tau1)}, Field{"tau2", Conversion<std::remove_cvref_t<decltype(x.tau2)>>::to(x.tau2)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas::yieldcurve {
@@ -44,6 +53,9 @@ static auto bind_yieldcurve_0(nimblecas::Library& library) -> void {
     library.add("yieldcurve", "zero2par", [](const std::span<const double>& a0, const std::span<const double>& a1, const Compounding& a2, const int& a3, const int& a4) { return zero2par(a0, a1, a2, a3, a4); });
     library.add("yieldcurve", "zero2par", [](const std::span<const double>& a0, const std::span<const double>& a1, const Compounding& a2, const int& a3) { return zero2par(a0, a1, a2, a3); });
     library.add("yieldcurve", "zero2par", [](const std::span<const double>& a0, const std::span<const double>& a1, const Compounding& a2) { return zero2par(a0, a1, a2); });
+    library.add("yieldcurve", "fit_nelson_siegel", [](const std::span<const double>& a0, const std::span<const double>& a1) { return fit_nelson_siegel(a0, a1); });
+    library.add("yieldcurve", "fit_svensson", [](const std::span<const double>& a0, const std::span<const double>& a1) { return fit_svensson(a0, a1); });
+    library.add("yieldcurve", "times_from_dates", [](const finance::Date& a0, const std::span<const finance::Date>& a1, const finance::DayCount& a2) { return times_from_dates(a0, a1, a2); });
 }
 }  // namespace nimblecas::yieldcurve
 namespace nimblecas {

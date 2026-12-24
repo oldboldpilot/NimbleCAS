@@ -11,11 +11,13 @@ import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.clifford_algebra;
+import nimblecas.clifford_algebra.symbolic;
 import nimblecas.cmatrix;
 import nimblecas.complex;
 import nimblecas.gamma_matrices;
 import nimblecas.hypercomplex;
-import nimblecas.ratpoly;
+import nimblecas.hypercomplex.signature;
+import nimblecas.ratpoly.rational;
 import nimblecas.symbolic;
 import nimblecas.testing;
 

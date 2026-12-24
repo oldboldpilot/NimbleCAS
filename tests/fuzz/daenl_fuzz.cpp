@@ -7,9 +7,8 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.symbolic;
-import nimblecas.powerseries;
 import nimblecas.dae;
 import nimblecas.daenl;
 import nimblecas.fuzz;

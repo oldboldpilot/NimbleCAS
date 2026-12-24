@@ -23,7 +23,7 @@ export module nimblecas.contfrac;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 export namespace nimblecas {
 

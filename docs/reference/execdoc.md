@@ -27,7 +27,8 @@ no floating point is introduced by the engine.
 
 Within a cell, statements are one per line (blanks ignored), each either an
 **assignment** `name = <expr>` (single `=`, identifier LHS) or a bare
-**expression**. The RHS is parsed, all current bindings are substituted (in order,
+**expression**. A line that leaves a bracket open continues on the next lines.
+The RHS is parsed, all current bindings are substituted (in order,
 so dependencies are transitive), evaluated, and stored/recorded. A statement error
 stops that cell but keeps prior bindings.
 
@@ -70,7 +71,7 @@ used inside one is a `domain_error`. Without a library everything is as describe
 - `using Bindings = std::vector<std::pair<std::string, Value>>` — bound names and their values, in
   binding order.
 - `struct CachedCell { source, read_bindings, delta, result, library_revision }` — a stored cell.
-  `read_bindings` is the snapshot of the names the cell reads, sorted by name. `delta` is the
+  `read_bindings` is the snapshot of the names the cell reads, in the order of the session. `delta` is the
   bindings the cell made, replayed on a cache hit. `library_revision` is 0 without a library.
   `matches(src, snap, revision)` is true only when the source, the revision and the read-set
   values are all equal, so a hash collision is caught.
@@ -79,7 +80,7 @@ used inside one is a `domain_error`. Without a library everything is as describe
   - `execute_cell(src) -> Result<CellResult>`: runs the cell. A cell error is inside the result, not
     the error branch, so the outer result is always a value.
   - `execute_cell_tracked(src)`: the same, and also returns the bindings the cell made.
-  - `referenced_bindings(src)`: the bound names that the cell's text uses, sorted by name.
+  - `referenced_bindings(src)`: the bound names that the cell's text uses, in the order of the session.
   - `apply_bindings(delta)`: puts bindings back without running the cell.
   - `binding(name)`: the bound value as an `Expr`, or nothing.
   - `value(name)`: the bound value as a `Value`, or nothing.
@@ -143,6 +144,7 @@ document differentiates a spatial derivative in two separate statements
 - [`reader.md`](reader.md) — the parser that is the cell eval surface.
 - [`latex.md`](latex.md) — the `Expr → LaTeX` renderer used for results.
 - [`webexport.md`](webexport.md) · [`svgplot.md`](svgplot.md) — sibling data bridges to the web front-end.
+- [`../guides/gallery.md`](../guides/gallery.md) — an example of every figure function.
 - `docs/examples/pde-multimethod.md` · `docs/examples/inteq-multimethod.md` — worked
   executable documents cross-validating [`pde`](pde.md)/[`pdenum`](pdenum.md) and
   [`inteq`](inteq.md) methods through this engine.

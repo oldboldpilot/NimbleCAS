@@ -5,12 +5,13 @@ module nimblecas.sde_reduction;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.diff;
 import nimblecas.symint;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.expr_operators;
 import nimblecas.stochastic_calculus;
 

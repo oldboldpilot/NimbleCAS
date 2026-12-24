@@ -13,7 +13,7 @@ import nimblecas.bigrational;
 import nimblecas.evalnum;
 import nimblecas.zero_test;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 
 using namespace nimblecas;
 
@@ -81,11 +81,11 @@ auto together(i64 which, i64 first, i64 pn, i64 pd, i64 other, i64 second) -> fu
     return decide_zero(z).transform([&](const ZeroDecision& d) { return holds(d.verdict == ZeroVerdict::zero, std::format("{} for {}", to_string_view(d.verdict), z.to_string())); }).value_or(fuzz::Verdict{"an error for " + z.to_string()});
 }
 
-// e - e is 0, and a proof is never contradicted by a value.
+// e - e is 0, or has no value at any point as with the root of sin(-1)/x^2, and a proof is never contradicted by a value.
 auto sound(const Expr& e) -> fuzz::Verdict {
     const auto own = decide_zero(minus(e, e));
     if (own != std::unexpected(MathError::division_by_zero) && own != std::unexpected(MathError::domain_error) && own != std::unexpected(MathError::undefined_value) &&
-        !own.transform([](const ZeroDecision& d) { return d.verdict == ZeroVerdict::zero; }).value_or(false)) {
+        !own.transform([](const ZeroDecision& d) { return d.verdict == ZeroVerdict::zero || (d.verdict == ZeroVerdict::undecided && d.points == 0); }).value_or(false)) {
         return "e - e";
     }
     const auto d = decide_zero(e);

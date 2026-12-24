@@ -4,21 +4,20 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.finite_elements;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::SimplexMesh> {
+    static inline auto to(const nimblecas::SimplexMesh& x) -> Value { return Value{Record{Field{"dimension", Conversion<std::remove_cvref_t<decltype(x.dimension)>>::to(x.dimension)}, Field{"vertices", Conversion<std::remove_cvref_t<decltype(x.vertices)>>::to(x.vertices)}, Field{"cells", Conversion<std::remove_cvref_t<decltype(x.cells)>>::to(x.cells)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_finite_elements_0(nimblecas::Library& library) -> void {
+    library.add("finite_elements", "rectangle_mesh", [](const double& a0, const double& a1, const std::size_t& a2, const std::size_t& a3) { return rectangle_mesh(a0, a1, a2, a3); });
+    library.add("finite_elements", "box_mesh", [](const FePoint& a0, const std::array<std::size_t, 3>& a1) { return box_mesh(a0, a1); });
+    library.add("finite_elements", "disk_mesh", [](const double& a0, const std::size_t& a1) { return disk_mesh(a0, a1); });
     library.add("finite_elements", "mark_cells", [](const std::span<const double>& a0, const double& a1) { return mark_cells(a0, a1); });
 }
 }  // namespace nimblecas

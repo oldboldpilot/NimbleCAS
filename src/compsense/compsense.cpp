@@ -8,7 +8,7 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.plugin;
 import nimblecas.port.linear_solver;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.lp;
 import nimblecas.parallel;

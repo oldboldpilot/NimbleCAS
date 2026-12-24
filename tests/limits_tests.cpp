@@ -4,7 +4,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.simplify;
 import nimblecas.limits;
 import nimblecas.testing;
 

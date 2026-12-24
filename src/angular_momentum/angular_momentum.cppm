@@ -13,7 +13,7 @@ export module nimblecas.angular_momentum;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.bigrational;
 
 export namespace nimblecas {

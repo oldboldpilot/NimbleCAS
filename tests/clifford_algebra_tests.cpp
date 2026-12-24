@@ -10,7 +10,10 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.clifford_algebra;
+import nimblecas.clifford_algebra.multivector;
+import nimblecas.clifford_algebra.symbolic;
 import nimblecas.hypercomplex;
+import nimblecas.hypercomplex.signature;
 import nimblecas.symbolic;
 import nimblecas.testing;
 

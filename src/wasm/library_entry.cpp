@@ -23,6 +23,7 @@ import nimblecas.core;
 import nimblecas.execdoc;
 import nimblecas.graphics;
 import nimblecas.library;
+import nimblecas.library.graphics;
 import nimblecas.standard_library;
 
 namespace {

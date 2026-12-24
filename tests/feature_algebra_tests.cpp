@@ -288,18 +288,18 @@ auto main() -> int {
         .test("bridge_zx_qx_roundtrip",
               [](TestContext& t) {
                   const Polynomial zp = pz({6, -4, 2});  // 2x^2 - 4x + 6
-                  const RationalPoly qp = RationalPoly::from_polynomial(zp);
+                  const RationalPoly qp = RationalPoly::from_integers(zp.coefficients());
                   t.expect(qp.coefficient(0) == ri(6) && qp.leading_coefficient() == ri(2),
                            "lift preserves integer coefficients");
                   // Round-trip Z[x] -> Q[x] -> Z[x] is the identity.
-                  t.with(qp.to_polynomial(), "integral Q[x] returns to Z[x]", [&](const auto& back) {
-                      t.expect(back.is_equal(zp), "to_polynomial(from_polynomial(zp)) == zp");
+                  t.with(qp.to_integers(), "integral Q[x] returns to Z[x]", [&](const auto& back) {
+                      t.expect(std::ranges::equal(back, zp.coefficients()), "the integers of the lifted polynomial are its own");
                   });
                   // Content/primitive-part factorisation in Z[x]: zp == content * primitive.
                   t.expect(zp.content() == 2, "content(2x^2-4x+6) == 2");
                   t.expect_that(zp.primitive_part(), [&](const auto& value) { return value.is_equal(pz({3, -2, 1})); }, "primitive part == x^2 - 2x + 3");
                   // A genuinely fractional Q[x] element cannot cross back into Z[x].
-                  const auto frac = rpq({rat(1, 2)}).to_polynomial();
+                  const auto frac = rpq({rat(1, 2)}).to_integers();
                   t.expect(!frac.has_value() && frac == std::unexpected(MathError::domain_error),
                            "non-integral coefficient => domain_error");
               })

@@ -1,8 +1,8 @@
-// Error-bounded evaluation in doubles and the normal form of tidy for nimblecas.tensor_algebra. The zero test is that of
-// nimblecas.zero_test.
+// Implementation of nimblecas.tensor_algebra.zero: an answer from nimblecas.zero_test, a rational normal form over exact
+// multivariate polynomials, and values with a bound on their error.
 // @author Olumuyiwa Oluwasanmi
 
-module nimblecas.tensor_algebra;
+module nimblecas.tensor_algebra.zero;
 
 import std;
 import nimblecas.core;

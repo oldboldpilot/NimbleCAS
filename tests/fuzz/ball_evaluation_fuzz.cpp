@@ -15,7 +15,8 @@ import nimblecas.big_ball;
 import nimblecas.ball_evaluation;
 import nimblecas.evalnum;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 
 using namespace nimblecas;
 

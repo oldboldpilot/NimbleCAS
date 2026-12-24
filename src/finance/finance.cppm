@@ -39,44 +39,14 @@ export module nimblecas.finance;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.bigdecimal;
+import nimblecas.finance.date;
 
 export namespace nimblecas::finance {
 
 // Annuity payment timing: end-of-period (ordinary annuity, Excel type 0) or
 // start-of-period (annuity due, Excel type 1).
 enum class PaymentTiming : std::uint8_t { end = 0, begin = 1 };
-
-// Day-count conventions for the fixed-income layer. Year fractions are EXACT rationals
-// because calendar dates are integers; only the subsequent power (1+y)^t with fractional
-// t is numerical.
-enum class DayCount : std::uint8_t {
-    thirty_360,   // US (NASD) 30/360 — Excel basis 0
-    // ISDA 2006: the days that fall in leap years over 366 plus the others over 365. This is
-    // not Excel's basis-1 average-year rule. The ICMA rule needs the coupon period as well as
-    // the two dates, so it is a function of its own: actual_actual_icma.
-    actual_actual_isda,
-    actual_360,   // Excel basis 2
-    actual_365,   // Excel basis 3
-    thirty_360e,  // European 30E/360 — Excel basis 4
-};
-
-// A proleptic Gregorian calendar date, stored as a serial day number so differences are
-// exact integers. Construction validates the calendar (bad y/m/d -> domain_error).
-struct Date {
-    std::int64_t serial{0};  // days since 1899-12-31 (Excel-compatible epoch, day 1 = 1900-01-01)
-
-    [[nodiscard]] static auto of(int year, int month, int day) -> Result<Date>;
-    [[nodiscard]] auto ymd() const -> std::tuple<int, int, int>;
-    [[nodiscard]] auto operator<=>(const Date& o) const noexcept -> std::strong_ordering {
-        return serial <=> o.serial;
-    }
-    [[nodiscard]] auto operator==(const Date& o) const noexcept -> bool {
-        return serial == o.serial;
-    }
-};
 
 // Exact year-fraction between two dates under a day-count convention (dates are integers,
 // so 30/360-family and actual/360 and actual/365 are exact rationals; actual/actual is
@@ -378,25 +348,6 @@ public:
     }
     [[nodiscard]] auto solve_pmt() const -> Result<BigRational> {
         return finance::pmt(rate_, nper_, pv_, fv_, timing_);
-    }
-    // Solve for FV and quantize to money at the given scale/rounding.
-    [[nodiscard]] auto solve_fv_money(std::int32_t scale, Rounding mode) const
-        -> Result<BigDecimal> {
-        return solve_fv().transform([&](const BigRational& r) {
-            return BigDecimal::from_bigrational(r, scale, mode);
-        });
-    }
-    [[nodiscard]] auto solve_pv_money(std::int32_t scale, Rounding mode) const
-        -> Result<BigDecimal> {
-        return solve_pv().transform([&](const BigRational& r) {
-            return BigDecimal::from_bigrational(r, scale, mode);
-        });
-    }
-    [[nodiscard]] auto solve_pmt_money(std::int32_t scale, Rounding mode) const
-        -> Result<BigDecimal> {
-        return solve_pmt().transform([&](const BigRational& r) {
-            return BigDecimal::from_bigrational(r, scale, mode);
-        });
     }
 
 private:

@@ -14,7 +14,7 @@ import nimblecas.collocation;
 ```
 
 Depends on [`core`](core.md), [`quadrature`](quadrature.md) (Gauss rules), [`eigensolve`](eigensolve.md)
-(`DenseMatrix`, eigenvalues) and, privately, [`fft`](fft.md).
+(eigenvalues), [`dense_matrix`](dense_matrix.md) (`DenseMatrix`) and, privately, [`fft`](fft.md).
 
 The accuracy of a result is that of the method. A result is the solution of the discretised
 problem, which approximates the continuous one only as far as the basis resolves it. Where the decay

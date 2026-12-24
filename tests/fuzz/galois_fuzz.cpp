@@ -11,7 +11,6 @@ import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.finite_field;
-import nimblecas.permutation_group;
 import nimblecas.galois;
 import nimblecas.fuzz;
 

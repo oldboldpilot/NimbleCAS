@@ -59,6 +59,7 @@ Data charts made as scenes of `nimblecas.graphics`, with the axes and parts of `
 | `bar_groups(series, categories, how, options)` | One value of each series to a category. No names: 1, 2, ... A category of `percent` has a positive sum. |
 | `paired_bars(left, right, categories, options)` | Bars to the left and to the right of one line. Values are not negative. |
 | `paired_histogram(left, right, bins, options)` | The counts of two samples in the same bins (1 to 200), the first to the left. |
+| `paired_smooth_histogram(left, right, options)` | The densities of two samples by Gaussian kernels with Silverman's widths, to the left and to the right of one line. At most 20000 values to a sample. |
 | `rectangle_chart(sizes, names, options)` | Bars of the widths x > 0 and heights y side by side. |
 | `waterfall_chart(changes, names, options)` | Each bar goes from the sum before to the sum after a change; the last is the total. |
 | `pareto_chart(values, names, options)` | Shares of the total in descending order, with a line of their sums, in percent. Values are not negative. |

@@ -9,10 +9,11 @@ import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.symbolic;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.lp;
 import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 import nimblecas.complex_expressions;
 
 namespace nimblecas {

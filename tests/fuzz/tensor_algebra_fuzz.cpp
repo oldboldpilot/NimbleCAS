@@ -13,8 +13,9 @@ import nimblecas.evalnum;
 import nimblecas.tensor;
 import nimblecas.tensor_algebra;
 import nimblecas.zero_test;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 
 using namespace nimblecas;
 

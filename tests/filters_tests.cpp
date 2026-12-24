@@ -8,7 +8,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.filters;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.testing;
 
 using namespace nimblecas::filters;
@@ -95,8 +95,40 @@ auto windows(TestContext& t) -> void {
     t.expect(fails(kaiser_window(5, -1.0), MathError::domain_error), "negative beta");
 }
 
+// The poles above the real axis of elliptic prototypes with 60 dB, from the elliptic functions of mpmath with 120 digits. They
+// go through the inverse sine of a large imaginary number, for which a library can lose its digits.
+struct EllipticPoles {
+    std::size_t order;
+    double ripple_db;
+    cd first;
+    cd second;
+};
+constexpr std::array kEllipticPoles = std::to_array<EllipticPoles>({
+    {3, 1.0, {-0.2427550995427268, 0.9684058490325828}, {-0.500422571955807, 0.0}},
+    {3, 0.1, {-0.47784927979167036, 1.2074800194420658}, {-0.9779765533168434, 0.0}},
+    {3, 0.001, {-1.2074683976557772, 2.2891994470825114}, {-2.463024834876251, 0.0}},
+    {3, 1e-06, {-3.957317351356763, 6.995334310367946}, {-8.066705368833839, 0.0}},
+    {3, 1e-10, {-18.436566914700837, 32.34961953894549}, {-37.57898334956181, 0.0}},
+    {3, 1e-14, {-85.58968334192814, 150.12781338642455}, {-174.45562993485711, 0.0}},
+    {3, 1e-100, {-1.8439892657193316e+16, 3.234378614810457e+16}, {-3.758563483454992e+16, 0.0}},
+    {4, 1.0, {-0.12801300721845515, 0.9871672257855253}, {-0.34603361338459315, 0.4292195408893999}},
+    {4, 0.1, {-0.24689146156183248, 1.1209810963555058}, {-0.6494557048582027, 0.48845100887139653}},
+    {4, 0.001, {-0.5587991792272848, 1.690013706879491}, {-1.4457746487170975, 0.7419749042485818}},
+    {4, 1e-06, {-1.4329657035556518, 3.735330973327476}, {-3.688979966744158, 1.6466337579110029}},
+    {4, 1e-10, {-4.597720625302811, 11.644810270602196}, {-11.825608457878497, 5.137796156947797}},
+    {4, 1e-14, {-14.560223249159083, 36.77122195847632}, {-37.446444957156814, 16.225225523911686}},
+    {4, 1e-100, {-818912444720.5358, 2067467238854.3562}, {-2106084419394.5999, 912274572402.1045}},
+});
+
 auto prototypes(TestContext& t) -> void {
     using enum Family;
+    std::ranges::for_each(kEllipticPoles, [&](const EllipticPoles& p) {
+        const auto has = [&](const Zpk& f, cd w) { return std::ranges::any_of(f.poles, [w](cd g) { return std::abs(g - w) <= 2e-13 * std::abs(w); }); };
+        t.expect_that(analog_prototype(elliptic, p.order, p.ripple_db, 60.0), [&](const Zpk& f) { return f.poles.size() == p.order && has(f, p.first) && has(f, p.second) && has(f, std::conj(p.first)); },
+                      std::format("elliptic poles, order {}, {} dB", p.order, p.ripple_db));
+    });
+    t.expect(fails(analog_prototype(elliptic, 3, 1e-301, 60.0), MathError::domain_error), "the ratio of the ripples is below 1e-150");
+    t.expect(fails(analog_prototype(chebyshev1, 3, 0.0, 60.0), MathError::domain_error), "no ripple");
     const auto e = analog_prototype(elliptic, 5, 0.5, 40.0);
     t.expect(e && same_roots(e->zeros, {{0, 1.8799561652780787}, {0, 1.3126047636776972},
                                         {0, -1.8799561652780787}, {0, -1.3126047636776972}}),

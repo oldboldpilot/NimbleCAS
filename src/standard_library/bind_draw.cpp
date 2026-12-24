@@ -4,44 +4,386 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
 import nimblecas.matrix;
-import nimblecas.bigmatrix;
+import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.graphics;
+import nimblecas.library.matrix;
+import nimblecas.library.symbolic;
 import nimblecas.draw;
+import nimblecas.diagram;
+import nimblecas.graph;
+import nimblecas.plot;
+import nimblecas.space_plot;
+import nimblecas.graph_arguments;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::diagram::Options> {
+    static constexpr std::string_view name = "a record of title, dark";
+    static constexpr auto members = std::to_array<std::string_view>({"title", "dark"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("title", x.title, false); f("dark", x.dark, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::diagram::Options> { return read_struct<nimblecas::diagram::Options>(v); }
+    static inline auto to(const nimblecas::diagram::Options& x) -> Value { return Value{Record{Field{"title", Conversion<std::remove_cvref_t<decltype(x.title)>>::to(x.title)}, Field{"dark", Conversion<std::remove_cvref_t<decltype(x.dark)>>::to(x.dark)}}}; }
+};
+template <>
+struct Conversion<nimblecas::plot::ScaleKind> {
+    static constexpr std::string_view name = "one of linear, logarithmic, date, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::plot::ScaleKind>>({{"linear", nimblecas::plot::ScaleKind::linear}, {"logarithmic", nimblecas::plot::ScaleKind::logarithmic}, {"date", nimblecas::plot::ScaleKind::date}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::plot::ScaleKind> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::plot::ScaleKind x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::plot::Tick> {
+    static constexpr std::string_view name = "a record of value, label";
+    static constexpr auto members = std::to_array<std::string_view>({"value", "label"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("value", x.value, false); f("label", x.label, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::plot::Tick> { return read_struct<nimblecas::plot::Tick>(v); }
+    static inline auto to(const nimblecas::plot::Tick& x) -> Value { return Value{Record{Field{"value", Conversion<std::remove_cvref_t<decltype(x.value)>>::to(x.value)}, Field{"label", Conversion<std::remove_cvref_t<decltype(x.label)>>::to(x.label)}}}; }
+};
+template <>
+struct Conversion<nimblecas::plot::Options> {
+    static constexpr std::string_view name = "a record of width, height, title, x_label, y_label, x_scale, y_scale, x_min, x_max, y_min, y_max, dark, grid, colormap, x_ticks, y_ticks, axes, true_shape, left_margin";
+    static constexpr auto members = std::to_array<std::string_view>({"width", "height", "title", "x_label", "y_label", "x_scale", "y_scale", "x_min", "x_max", "y_min", "y_max", "dark", "grid", "colormap", "x_ticks", "y_ticks", "axes", "true_shape", "left_margin"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("width", x.width, false); f("height", x.height, false); f("title", x.title, false); f("x_label", x.x_label, false); f("y_label", x.y_label, false); f("x_scale", x.x_scale, false); f("y_scale", x.y_scale, false); f("x_min", x.x_min, false); f("x_max", x.x_max, false); f("y_min", x.y_min, false); f("y_max", x.y_max, false); f("dark", x.dark, false); f("grid", x.grid, false); f("colormap", x.colormap, false); f("x_ticks", x.x_ticks, false); f("y_ticks", x.y_ticks, false); f("axes", x.axes, false); f("true_shape", x.true_shape, false); f("left_margin", x.left_margin, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::plot::Options> { return read_struct<nimblecas::plot::Options>(v); }
+    static inline auto to(const nimblecas::plot::Options& x) -> Value { return Value{Record{Field{"width", Conversion<std::remove_cvref_t<decltype(x.width)>>::to(x.width)}, Field{"height", Conversion<std::remove_cvref_t<decltype(x.height)>>::to(x.height)}, Field{"title", Conversion<std::remove_cvref_t<decltype(x.title)>>::to(x.title)}, Field{"x_label", Conversion<std::remove_cvref_t<decltype(x.x_label)>>::to(x.x_label)}, Field{"y_label", Conversion<std::remove_cvref_t<decltype(x.y_label)>>::to(x.y_label)}, Field{"x_scale", Conversion<std::remove_cvref_t<decltype(x.x_scale)>>::to(x.x_scale)}, Field{"y_scale", Conversion<std::remove_cvref_t<decltype(x.y_scale)>>::to(x.y_scale)}, Field{"x_min", Conversion<std::remove_cvref_t<decltype(x.x_min)>>::to(x.x_min)}, Field{"x_max", Conversion<std::remove_cvref_t<decltype(x.x_max)>>::to(x.x_max)}, Field{"y_min", Conversion<std::remove_cvref_t<decltype(x.y_min)>>::to(x.y_min)}, Field{"y_max", Conversion<std::remove_cvref_t<decltype(x.y_max)>>::to(x.y_max)}, Field{"dark", Conversion<std::remove_cvref_t<decltype(x.dark)>>::to(x.dark)}, Field{"grid", Conversion<std::remove_cvref_t<decltype(x.grid)>>::to(x.grid)}, Field{"colormap", Conversion<std::remove_cvref_t<decltype(x.colormap)>>::to(x.colormap)}, Field{"x_ticks", Conversion<std::remove_cvref_t<decltype(x.x_ticks)>>::to(x.x_ticks)}, Field{"y_ticks", Conversion<std::remove_cvref_t<decltype(x.y_ticks)>>::to(x.y_ticks)}, Field{"axes", Conversion<std::remove_cvref_t<decltype(x.axes)>>::to(x.axes)}, Field{"true_shape", Conversion<std::remove_cvref_t<decltype(x.true_shape)>>::to(x.true_shape)}, Field{"left_margin", Conversion<std::remove_cvref_t<decltype(x.left_margin)>>::to(x.left_margin)}}}; }
+};
+template <>
+struct Conversion<nimblecas::space_plot::Camera> {
+    static constexpr std::string_view name = "a record of azimuth, elevation, roll, perspective, distance";
+    static constexpr auto members = std::to_array<std::string_view>({"azimuth", "elevation", "roll", "perspective", "distance"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("azimuth", x.azimuth, false); f("elevation", x.elevation, false); f("roll", x.roll, false); f("perspective", x.perspective, false); f("distance", x.distance, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::space_plot::Camera> { return read_struct<nimblecas::space_plot::Camera>(v); }
+    static inline auto to(const nimblecas::space_plot::Camera& x) -> Value { return Value{Record{Field{"azimuth", Conversion<std::remove_cvref_t<decltype(x.azimuth)>>::to(x.azimuth)}, Field{"elevation", Conversion<std::remove_cvref_t<decltype(x.elevation)>>::to(x.elevation)}, Field{"roll", Conversion<std::remove_cvref_t<decltype(x.roll)>>::to(x.roll)}, Field{"perspective", Conversion<std::remove_cvref_t<decltype(x.perspective)>>::to(x.perspective)}, Field{"distance", Conversion<std::remove_cvref_t<decltype(x.distance)>>::to(x.distance)}}}; }
+};
+template <>
+struct Conversion<nimblecas::space_plot::HiddenSurfaces> {
+    static constexpr std::string_view name = "one of sorted, buffered, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::space_plot::HiddenSurfaces>>({{"sorted", nimblecas::space_plot::HiddenSurfaces::sorted}, {"buffered", nimblecas::space_plot::HiddenSurfaces::buffered}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::space_plot::HiddenSurfaces> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::space_plot::HiddenSurfaces x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::space_plot::Vec3> {
+    static constexpr std::string_view name = "a record of x, y, z";
+    static constexpr auto members = std::to_array<std::string_view>({"x", "y", "z"});
+    static constexpr bool flat = true;
+    static inline auto visit(auto& x, auto& f) -> void { f("x", x.x, false); f("y", x.y, false); f("z", x.z, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::space_plot::Vec3> { return read_struct<nimblecas::space_plot::Vec3>(v); }
+    static inline auto to(const nimblecas::space_plot::Vec3& x) -> Value { return Value{Record{Field{"x", Conversion<std::remove_cvref_t<decltype(x.x)>>::to(x.x)}, Field{"y", Conversion<std::remove_cvref_t<decltype(x.y)>>::to(x.y)}, Field{"z", Conversion<std::remove_cvref_t<decltype(x.z)>>::to(x.z)}}}; }
+};
+template <>
+struct Conversion<nimblecas::space_plot::Light> {
+    static constexpr std::string_view name = "a record of on, direction, ambient, diffuse, specular";
+    static constexpr auto members = std::to_array<std::string_view>({"on", "direction", "ambient", "diffuse", "specular"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("on", x.on, false); f("direction", x.direction, false); f("ambient", x.ambient, false); f("diffuse", x.diffuse, false); f("specular", x.specular, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::space_plot::Light> { return read_struct<nimblecas::space_plot::Light>(v); }
+    static inline auto to(const nimblecas::space_plot::Light& x) -> Value { return Value{Record{Field{"on", Conversion<std::remove_cvref_t<decltype(x.on)>>::to(x.on)}, Field{"direction", Conversion<std::remove_cvref_t<decltype(x.direction)>>::to(x.direction)}, Field{"ambient", Conversion<std::remove_cvref_t<decltype(x.ambient)>>::to(x.ambient)}, Field{"diffuse", Conversion<std::remove_cvref_t<decltype(x.diffuse)>>::to(x.diffuse)}, Field{"specular", Conversion<std::remove_cvref_t<decltype(x.specular)>>::to(x.specular)}}}; }
+};
+template <>
+struct Conversion<nimblecas::space_plot::Options3> {
+    static constexpr std::string_view name = "a record of width, height, title, x_label, y_label, z_label, x_scale, y_scale, z_scale, x_min, x_max, y_min, y_max, z_min, z_max, color_min, color_max, camera, light, proportions, true_shape, axes, walls, full_box, color_bar, steady, dark, colormap, hidden, samples, resolution";
+    static constexpr auto members = std::to_array<std::string_view>({"width", "height", "title", "x_label", "y_label", "z_label", "x_scale", "y_scale", "z_scale", "x_min", "x_max", "y_min", "y_max", "z_min", "z_max", "color_min", "color_max", "camera", "light", "proportions", "true_shape", "axes", "walls", "full_box", "color_bar", "steady", "dark", "colormap", "hidden", "samples", "resolution"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("width", x.width, false); f("height", x.height, false); f("title", x.title, false); f("x_label", x.x_label, false); f("y_label", x.y_label, false); f("z_label", x.z_label, false); f("x_scale", x.x_scale, false); f("y_scale", x.y_scale, false); f("z_scale", x.z_scale, false); f("x_min", x.x_min, false); f("x_max", x.x_max, false); f("y_min", x.y_min, false); f("y_max", x.y_max, false); f("z_min", x.z_min, false); f("z_max", x.z_max, false); f("color_min", x.color_min, false); f("color_max", x.color_max, false); f("camera", x.camera, false); f("light", x.light, false); f("proportions", x.proportions, false); f("true_shape", x.true_shape, false); f("axes", x.axes, false); f("walls", x.walls, false); f("full_box", x.full_box, false); f("color_bar", x.color_bar, false); f("steady", x.steady, false); f("dark", x.dark, false); f("colormap", x.colormap, false); f("hidden", x.hidden, false); f("samples", x.samples, false); f("resolution", x.resolution, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::space_plot::Options3> { return read_struct<nimblecas::space_plot::Options3>(v); }
+    static inline auto to(const nimblecas::space_plot::Options3& x) -> Value { return Value{Record{Field{"width", Conversion<std::remove_cvref_t<decltype(x.width)>>::to(x.width)}, Field{"height", Conversion<std::remove_cvref_t<decltype(x.height)>>::to(x.height)}, Field{"title", Conversion<std::remove_cvref_t<decltype(x.title)>>::to(x.title)}, Field{"x_label", Conversion<std::remove_cvref_t<decltype(x.x_label)>>::to(x.x_label)}, Field{"y_label", Conversion<std::remove_cvref_t<decltype(x.y_label)>>::to(x.y_label)}, Field{"z_label", Conversion<std::remove_cvref_t<decltype(x.z_label)>>::to(x.z_label)}, Field{"x_scale", Conversion<std::remove_cvref_t<decltype(x.x_scale)>>::to(x.x_scale)}, Field{"y_scale", Conversion<std::remove_cvref_t<decltype(x.y_scale)>>::to(x.y_scale)}, Field{"z_scale", Conversion<std::remove_cvref_t<decltype(x.z_scale)>>::to(x.z_scale)}, Field{"x_min", Conversion<std::remove_cvref_t<decltype(x.x_min)>>::to(x.x_min)}, Field{"x_max", Conversion<std::remove_cvref_t<decltype(x.x_max)>>::to(x.x_max)}, Field{"y_min", Conversion<std::remove_cvref_t<decltype(x.y_min)>>::to(x.y_min)}, Field{"y_max", Conversion<std::remove_cvref_t<decltype(x.y_max)>>::to(x.y_max)}, Field{"z_min", Conversion<std::remove_cvref_t<decltype(x.z_min)>>::to(x.z_min)}, Field{"z_max", Conversion<std::remove_cvref_t<decltype(x.z_max)>>::to(x.z_max)}, Field{"color_min", Conversion<std::remove_cvref_t<decltype(x.color_min)>>::to(x.color_min)}, Field{"color_max", Conversion<std::remove_cvref_t<decltype(x.color_max)>>::to(x.color_max)}, Field{"camera", Conversion<std::remove_cvref_t<decltype(x.camera)>>::to(x.camera)}, Field{"light", Conversion<std::remove_cvref_t<decltype(x.light)>>::to(x.light)}, Field{"proportions", Conversion<std::remove_cvref_t<decltype(x.proportions)>>::to(x.proportions)}, Field{"true_shape", Conversion<std::remove_cvref_t<decltype(x.true_shape)>>::to(x.true_shape)}, Field{"axes", Conversion<std::remove_cvref_t<decltype(x.axes)>>::to(x.axes)}, Field{"walls", Conversion<std::remove_cvref_t<decltype(x.walls)>>::to(x.walls)}, Field{"full_box", Conversion<std::remove_cvref_t<decltype(x.full_box)>>::to(x.full_box)}, Field{"color_bar", Conversion<std::remove_cvref_t<decltype(x.color_bar)>>::to(x.color_bar)}, Field{"steady", Conversion<std::remove_cvref_t<decltype(x.steady)>>::to(x.steady)}, Field{"dark", Conversion<std::remove_cvref_t<decltype(x.dark)>>::to(x.dark)}, Field{"colormap", Conversion<std::remove_cvref_t<decltype(x.colormap)>>::to(x.colormap)}, Field{"hidden", Conversion<std::remove_cvref_t<decltype(x.hidden)>>::to(x.hidden)}, Field{"samples", Conversion<std::remove_cvref_t<decltype(x.samples)>>::to(x.samples)}, Field{"resolution", Conversion<std::remove_cvref_t<decltype(x.resolution)>>::to(x.resolution)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas::draw {
 static auto bind_draw_0(nimblecas::Library& library) -> void {
-    library.add("draw", "plot", [](const Expr& a0, const std::string_view& a1, const double& a2, const double& a3) { return plot(a0, a1, a2, a3); });
-    library.add("draw", "plot", [](const std::vector<Expr>& a0, const std::string_view& a1, const double& a2, const double& a3) { return plot(a0, a1, a2, a3); });
-    library.add("draw", "log_log_plot", [](const Expr& a0, const std::string_view& a1, const double& a2, const double& a3) { return log_log_plot(a0, a1, a2, a3); });
-    library.add("draw", "parametric_plot", [](const Expr& a0, const Expr& a1, const std::string_view& a2, const double& a3, const double& a4) { return parametric_plot(a0, a1, a2, a3, a4); });
-    library.add("draw", "polar_curve_plot", [](const Expr& a0, const std::string_view& a1, const double& a2, const double& a3) { return polar_curve_plot(a0, a1, a2, a3); });
-    library.add("draw", "contour_plot", [](const Expr& a0, const std::string_view& a1, const double& a2, const double& a3, const std::string_view& a4, const double& a5, const double& a6) { return contour_plot(a0, a1, a2, a3, a4, a5, a6); });
-    library.add("draw", "filled_contour_plot", [](const Expr& a0, const std::string_view& a1, const double& a2, const double& a3, const std::string_view& a4, const double& a5, const double& a6) { return filled_contour_plot(a0, a1, a2, a3, a4, a5, a6); });
-    library.add("draw", "density_plot", [](const Expr& a0, const std::string_view& a1, const double& a2, const double& a3, const std::string_view& a4, const double& a5, const double& a6) { return density_plot(a0, a1, a2, a3, a4, a5, a6); });
-    library.add("draw", "implicit_plot", [](const Expr& a0, const std::string_view& a1, const double& a2, const double& a3, const std::string_view& a4, const double& a5, const double& a6) { return implicit_plot(a0, a1, a2, a3, a4, a5, a6); });
-    library.add("draw", "surface_graph", [](const Expr& a0, const std::string_view& a1, const double& a2, const double& a3, const std::string_view& a4, const double& a5, const double& a6) { return surface_graph(a0, a1, a2, a3, a4, a5, a6); });
-    library.add("draw", "vector_field_plot", [](const Expr& a0, const Expr& a1, const std::string_view& a2, const double& a3, const double& a4, const std::string_view& a5, const double& a6, const double& a7) { return vector_field_plot(a0, a1, a2, a3, a4, a5, a6, a7); });
-    library.add("draw", "phase_portrait", [](const Expr& a0, const Expr& a1, const std::string_view& a2, const double& a3, const double& a4, const std::string_view& a5, const double& a6, const double& a7) { return phase_portrait(a0, a1, a2, a3, a4, a5, a6, a7); });
-    library.add("draw", "domain_plot", [](const Expr& a0, const std::string_view& a1, const double& a2, const double& a3, const double& a4, const double& a5) { return domain_plot(a0, a1, a2, a3, a4, a5); });
-    library.add("draw", "line_plot", [](const std::vector<double>& a0, const std::vector<double>& a1) { return line_plot(a0, a1); });
-    library.add("draw", "scatter_plot", [](const std::vector<double>& a0, const std::vector<double>& a1) { return scatter_plot(a0, a1); });
-    library.add("draw", "bar_chart", [](const std::vector<double>& a0) { return bar_chart(a0); });
-    library.add("draw", "bar_chart", [](const std::vector<double>& a0, const std::vector<std::string>& a1) { return bar_chart(a0, a1); });
-    library.add("draw", "histogram_plot", [](const std::vector<double>& a0) { return histogram_plot(a0); });
-    library.add("draw", "box_plot", [](const std::vector<std::vector<double>>& a0) { return box_plot(a0); });
-    library.add("draw", "pie_plot", [](const std::vector<double>& a0, const std::vector<std::string>& a1) { return pie_plot(a0, a1); });
-    library.add("draw", "treemap_plot", [](const std::vector<double>& a0, const std::vector<std::string>& a1) { return treemap_plot(a0, a1); });
-    library.add("draw", "graph_plot", [](const Matrix& a0) { return graph_plot(a0); });
-    library.add("draw", "tree_plot", [](const Expr& a0) { return tree_plot(a0); });
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 5> names{"f", "x", "a", "b", "options"};
+            nimblecas::CallReader in(given, names, 4);
+            const auto a4 = in.spread<plot::Options>(4);
+            const auto a0 = in.take<nimblecas::OwnerOf<Expr>>(0, nimblecas::Expr::integer(0));
+            const auto a1 = in.take<nimblecas::OwnerOf<std::string_view>>(1);
+            const auto a2 = in.take<nimblecas::OwnerOf<double>>(2);
+            const auto a3 = in.take<nimblecas::OwnerOf<double>>(3);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(plot(a0, a1, a2, a3, a4));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<std::vector<Expr>>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 5> names{"fs", "x", "a", "b", "options"};
+            nimblecas::CallReader in(given, names, 4);
+            const auto a4 = in.spread<plot::Options>(4);
+            const auto a0 = in.take<nimblecas::OwnerOf<std::vector<Expr>>>(0);
+            const auto a1 = in.take<nimblecas::OwnerOf<std::string_view>>(1);
+            const auto a2 = in.take<nimblecas::OwnerOf<double>>(2);
+            const auto a3 = in.take<nimblecas::OwnerOf<double>>(3);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(plot(a0, a1, a2, a3, a4));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "log_log_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 5> names{"f", "x", "a", "b", "options"};
+            nimblecas::CallReader in(given, names, 4);
+            const auto a4 = in.spread<plot::Options>(4);
+            const auto a0 = in.take<nimblecas::OwnerOf<Expr>>(0, nimblecas::Expr::integer(0));
+            const auto a1 = in.take<nimblecas::OwnerOf<std::string_view>>(1);
+            const auto a2 = in.take<nimblecas::OwnerOf<double>>(2);
+            const auto a3 = in.take<nimblecas::OwnerOf<double>>(3);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(log_log_plot(a0, a1, a2, a3, a4));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "parametric_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 6> names{"fx", "fy", "t", "a", "b", "options"};
+            nimblecas::CallReader in(given, names, 5);
+            const auto a5 = in.spread<plot::Options>(5);
+            const auto a0 = in.take<nimblecas::OwnerOf<Expr>>(0, nimblecas::Expr::integer(0));
+            const auto a1 = in.take<nimblecas::OwnerOf<Expr>>(1, nimblecas::Expr::integer(0));
+            const auto a2 = in.take<nimblecas::OwnerOf<std::string_view>>(2);
+            const auto a3 = in.take<nimblecas::OwnerOf<double>>(3);
+            const auto a4 = in.take<nimblecas::OwnerOf<double>>(4);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(parametric_plot(a0, a1, a2, a3, a4, a5));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "polar_curve_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 5> names{"r", "t", "a", "b", "options"};
+            nimblecas::CallReader in(given, names, 4);
+            const auto a4 = in.spread<plot::Options>(4);
+            const auto a0 = in.take<nimblecas::OwnerOf<Expr>>(0, nimblecas::Expr::integer(0));
+            const auto a1 = in.take<nimblecas::OwnerOf<std::string_view>>(1);
+            const auto a2 = in.take<nimblecas::OwnerOf<double>>(2);
+            const auto a3 = in.take<nimblecas::OwnerOf<double>>(3);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(polar_curve_plot(a0, a1, a2, a3, a4));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "contour_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 8> names{"f", "x", "x0", "x1", "y", "y0", "y1", "options"};
+            nimblecas::CallReader in(given, names, 7);
+            const auto a7 = in.spread<plot::Options>(7);
+            const auto a0 = in.take<nimblecas::OwnerOf<Expr>>(0, nimblecas::Expr::integer(0));
+            const auto a1 = in.take<nimblecas::OwnerOf<std::string_view>>(1);
+            const auto a2 = in.take<nimblecas::OwnerOf<double>>(2);
+            const auto a3 = in.take<nimblecas::OwnerOf<double>>(3);
+            const auto a4 = in.take<nimblecas::OwnerOf<std::string_view>>(4);
+            const auto a5 = in.take<nimblecas::OwnerOf<double>>(5);
+            const auto a6 = in.take<nimblecas::OwnerOf<double>>(6);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(contour_plot(a0, a1, a2, a3, a4, a5, a6, a7));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "filled_contour_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 8> names{"f", "x", "x0", "x1", "y", "y0", "y1", "options"};
+            nimblecas::CallReader in(given, names, 7);
+            const auto a7 = in.spread<plot::Options>(7);
+            const auto a0 = in.take<nimblecas::OwnerOf<Expr>>(0, nimblecas::Expr::integer(0));
+            const auto a1 = in.take<nimblecas::OwnerOf<std::string_view>>(1);
+            const auto a2 = in.take<nimblecas::OwnerOf<double>>(2);
+            const auto a3 = in.take<nimblecas::OwnerOf<double>>(3);
+            const auto a4 = in.take<nimblecas::OwnerOf<std::string_view>>(4);
+            const auto a5 = in.take<nimblecas::OwnerOf<double>>(5);
+            const auto a6 = in.take<nimblecas::OwnerOf<double>>(6);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(filled_contour_plot(a0, a1, a2, a3, a4, a5, a6, a7));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "density_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 8> names{"f", "x", "x0", "x1", "y", "y0", "y1", "options"};
+            nimblecas::CallReader in(given, names, 7);
+            const auto a7 = in.spread<plot::Options>(7);
+            const auto a0 = in.take<nimblecas::OwnerOf<Expr>>(0, nimblecas::Expr::integer(0));
+            const auto a1 = in.take<nimblecas::OwnerOf<std::string_view>>(1);
+            const auto a2 = in.take<nimblecas::OwnerOf<double>>(2);
+            const auto a3 = in.take<nimblecas::OwnerOf<double>>(3);
+            const auto a4 = in.take<nimblecas::OwnerOf<std::string_view>>(4);
+            const auto a5 = in.take<nimblecas::OwnerOf<double>>(5);
+            const auto a6 = in.take<nimblecas::OwnerOf<double>>(6);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(density_plot(a0, a1, a2, a3, a4, a5, a6, a7));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "implicit_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 8> names{"f", "x", "x0", "x1", "y", "y0", "y1", "options"};
+            nimblecas::CallReader in(given, names, 7);
+            const auto a7 = in.spread<plot::Options>(7);
+            const auto a0 = in.take<nimblecas::OwnerOf<Expr>>(0, nimblecas::Expr::integer(0));
+            const auto a1 = in.take<nimblecas::OwnerOf<std::string_view>>(1);
+            const auto a2 = in.take<nimblecas::OwnerOf<double>>(2);
+            const auto a3 = in.take<nimblecas::OwnerOf<double>>(3);
+            const auto a4 = in.take<nimblecas::OwnerOf<std::string_view>>(4);
+            const auto a5 = in.take<nimblecas::OwnerOf<double>>(5);
+            const auto a6 = in.take<nimblecas::OwnerOf<double>>(6);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(implicit_plot(a0, a1, a2, a3, a4, a5, a6, a7));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "surface_graph", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 8> names{"f", "x", "x0", "x1", "y", "y0", "y1", "options"};
+            nimblecas::CallReader in(given, names, 7);
+            const auto a7 = in.spread<space_plot::Options3>(7);
+            const auto a0 = in.take<nimblecas::OwnerOf<Expr>>(0, nimblecas::Expr::integer(0));
+            const auto a1 = in.take<nimblecas::OwnerOf<std::string_view>>(1);
+            const auto a2 = in.take<nimblecas::OwnerOf<double>>(2);
+            const auto a3 = in.take<nimblecas::OwnerOf<double>>(3);
+            const auto a4 = in.take<nimblecas::OwnerOf<std::string_view>>(4);
+            const auto a5 = in.take<nimblecas::OwnerOf<double>>(5);
+            const auto a6 = in.take<nimblecas::OwnerOf<double>>(6);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(surface_graph(a0, a1, a2, a3, a4, a5, a6, a7));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<space_plot::Options3>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "vector_field_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 9> names{"u", "v", "x", "x0", "x1", "y", "y0", "y1", "options"};
+            nimblecas::CallReader in(given, names, 8);
+            const auto a8 = in.spread<plot::Options>(8);
+            const auto a0 = in.take<nimblecas::OwnerOf<Expr>>(0, nimblecas::Expr::integer(0));
+            const auto a1 = in.take<nimblecas::OwnerOf<Expr>>(1, nimblecas::Expr::integer(0));
+            const auto a2 = in.take<nimblecas::OwnerOf<std::string_view>>(2);
+            const auto a3 = in.take<nimblecas::OwnerOf<double>>(3);
+            const auto a4 = in.take<nimblecas::OwnerOf<double>>(4);
+            const auto a5 = in.take<nimblecas::OwnerOf<std::string_view>>(5);
+            const auto a6 = in.take<nimblecas::OwnerOf<double>>(6);
+            const auto a7 = in.take<nimblecas::OwnerOf<double>>(7);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(vector_field_plot(a0, a1, a2, a3, a4, a5, a6, a7, a8));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "phase_portrait", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 9> names{"u", "v", "x", "x0", "x1", "y", "y0", "y1", "options"};
+            nimblecas::CallReader in(given, names, 8);
+            const auto a8 = in.spread<plot::Options>(8);
+            const auto a0 = in.take<nimblecas::OwnerOf<Expr>>(0, nimblecas::Expr::integer(0));
+            const auto a1 = in.take<nimblecas::OwnerOf<Expr>>(1, nimblecas::Expr::integer(0));
+            const auto a2 = in.take<nimblecas::OwnerOf<std::string_view>>(2);
+            const auto a3 = in.take<nimblecas::OwnerOf<double>>(3);
+            const auto a4 = in.take<nimblecas::OwnerOf<double>>(4);
+            const auto a5 = in.take<nimblecas::OwnerOf<std::string_view>>(5);
+            const auto a6 = in.take<nimblecas::OwnerOf<double>>(6);
+            const auto a7 = in.take<nimblecas::OwnerOf<double>>(7);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(phase_portrait(a0, a1, a2, a3, a4, a5, a6, a7, a8));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "domain_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::string_view>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name, nimblecas::Conversion<nimblecas::OwnerOf<double>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 7> names{"f", "z", "re0", "re1", "im0", "im1", "options"};
+            nimblecas::CallReader in(given, names, 6);
+            const auto a6 = in.spread<plot::Options>(6);
+            const auto a0 = in.take<nimblecas::OwnerOf<Expr>>(0, nimblecas::Expr::integer(0));
+            const auto a1 = in.take<nimblecas::OwnerOf<std::string_view>>(1);
+            const auto a2 = in.take<nimblecas::OwnerOf<double>>(2);
+            const auto a3 = in.take<nimblecas::OwnerOf<double>>(3);
+            const auto a4 = in.take<nimblecas::OwnerOf<double>>(4);
+            const auto a5 = in.take<nimblecas::OwnerOf<double>>(5);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(domain_plot(a0, a1, a2, a3, a4, a5, a6));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "line_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<std::vector<double>>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::vector<double>>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 3> names{"xs", "ys", "options"};
+            nimblecas::CallReader in(given, names, 2);
+            const auto a2 = in.spread<plot::Options>(2);
+            const auto a0 = in.take<nimblecas::OwnerOf<std::vector<double>>>(0);
+            const auto a1 = in.take<nimblecas::OwnerOf<std::vector<double>>>(1);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(line_plot(a0, a1, a2));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "scatter_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<std::vector<double>>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::vector<double>>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 3> names{"xs", "ys", "options"};
+            nimblecas::CallReader in(given, names, 2);
+            const auto a2 = in.spread<plot::Options>(2);
+            const auto a0 = in.take<nimblecas::OwnerOf<std::vector<double>>>(0);
+            const auto a1 = in.take<nimblecas::OwnerOf<std::vector<double>>>(1);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(scatter_plot(a0, a1, a2));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "bar_chart", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<std::vector<double>>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 2> names{"values", "options"};
+            nimblecas::CallReader in(given, names, 1);
+            const auto a1 = in.spread<plot::Options>(1);
+            const auto a0 = in.take<nimblecas::OwnerOf<std::vector<double>>>(0);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(bar_chart(a0, a1));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "bar_chart", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<std::vector<double>>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::vector<std::string>>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 3> names{"values", "names", "options"};
+            nimblecas::CallReader in(given, names, 2);
+            const auto a2 = in.spread<plot::Options>(2);
+            const auto a0 = in.take<nimblecas::OwnerOf<std::vector<double>>>(0);
+            const auto a1 = in.take<nimblecas::OwnerOf<std::vector<std::string>>>(1);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(bar_chart(a0, a1, a2));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "histogram_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<std::vector<double>>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 2> names{"values", "options"};
+            nimblecas::CallReader in(given, names, 1);
+            const auto a1 = in.spread<plot::Options>(1);
+            const auto a0 = in.take<nimblecas::OwnerOf<std::vector<double>>>(0);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(histogram_plot(a0, a1));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "box_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<std::vector<std::vector<double>>>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 2> names{"groups", "options"};
+            nimblecas::CallReader in(given, names, 1);
+            const auto a1 = in.spread<plot::Options>(1);
+            const auto a0 = in.take<nimblecas::OwnerOf<std::vector<std::vector<double>>>>(0);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(box_plot(a0, a1));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "pie_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<std::vector<double>>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::vector<std::string>>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 3> names{"values", "names", "options"};
+            nimblecas::CallReader in(given, names, 2);
+            const auto a2 = in.spread<plot::Options>(2);
+            const auto a0 = in.take<nimblecas::OwnerOf<std::vector<double>>>(0);
+            const auto a1 = in.take<nimblecas::OwnerOf<std::vector<std::string>>>(1);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(pie_plot(a0, a1, a2));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<plot::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "treemap_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<std::vector<double>>>::name, nimblecas::Conversion<nimblecas::OwnerOf<std::vector<std::string>>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 3> names{"values", "names", "options"};
+            nimblecas::CallReader in(given, names, 2);
+            const auto a2 = in.spread<diagram::Options>(2);
+            const auto a0 = in.take<nimblecas::OwnerOf<std::vector<double>>>(0);
+            const auto a1 = in.take<nimblecas::OwnerOf<std::vector<std::string>>>(1);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(treemap_plot(a0, a1, a2));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<diagram::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "graph_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Matrix>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 2> names{"adjacency", "options"};
+            nimblecas::CallReader in(given, names, 1);
+            const auto a1 = in.spread<diagram::Options>(1);
+            const auto a0 = in.take<nimblecas::OwnerOf<Matrix>>(0);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(graph_plot(a0, a1));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<diagram::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "graph_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Graph>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 2> names{"g", "options"};
+            nimblecas::CallReader in(given, names, 1);
+            const auto a1 = in.spread<diagram::Options>(1);
+            const auto a0 = in.take<nimblecas::OwnerOf<Graph>>(0);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(graph_plot(a0, a1));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<diagram::Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "draw", .name = "tree_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<Expr>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 2> names{"e", "options"};
+            nimblecas::CallReader in(given, names, 1);
+            const auto a1 = in.spread<diagram::Options>(1);
+            const auto a0 = in.take<nimblecas::OwnerOf<Expr>>(0, nimblecas::Expr::integer(0));
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(tree_plot(a0, a1));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<diagram::Options>(out); return out; }()});
 }
 }  // namespace nimblecas::draw
 namespace nimblecas {

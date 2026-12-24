@@ -412,6 +412,10 @@ euler_products: Number theory
 mittag_leffler: Complex analysis
 blaschke_maps: Complex analysis
 entire_growth: Complex analysis
+hadamard_products: Complex analysis
+big_complex: Exact and wide arithmetic
+big_zeta: Special functions
+euler_constants: Number theory
 clifford_calculus: Algebra
 clifford_versors: Algebra
 weyl_algebra: Algebra

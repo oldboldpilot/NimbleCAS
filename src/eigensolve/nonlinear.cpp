@@ -450,7 +450,7 @@ auto contour_eigen(const MatrixFunction& t, ComplexDouble centre, double radius,
                 right(i, j) = svd->v(i, j) / svd->values[j];
             }
         }
-        const auto eigen = general_eigen(product(adjoint(u), product(b1, right)));
+        const auto eigen = general_eigen(u.adjoint().times(b1.times(right)));
         if (!eigen) {
             return make_error<EigenSpectrum>(eigen.error());
         }
@@ -670,7 +670,7 @@ auto pseudospectral_abscissa(const DenseMatrix& a, double eps) -> Result<double>
     }
     const std::size_t n = a.rows();
     const double size = frobenius(a) + eps;
-    const DenseMatrix star = adjoint(a);
+    const DenseMatrix star = a.adjoint();
     const DenseMatrix coupling = times_identity(n, eps);
     const Sweep sweep{
         .outward =
@@ -710,7 +710,7 @@ auto pseudospectral_radius(const DenseMatrix& a, double eps) -> Result<double> {
     }
     const std::size_t n = a.rows();
     const double size = frobenius(a) + eps;
-    const DenseMatrix star = adjoint(a);
+    const DenseMatrix star = a.adjoint();
     const Sweep sweep{
         .outward =
             [&](double angle) {

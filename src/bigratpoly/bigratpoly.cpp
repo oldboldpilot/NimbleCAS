@@ -9,9 +9,7 @@ module nimblecas.bigratpoly;
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.ratpoly;
 
 namespace nimblecas {
 namespace {
@@ -21,28 +19,6 @@ namespace {
         c.pop_back();
     }
     return c;
-}
-
-// Build a canonical BigRational from an int64 numerator/denominator pair whose denominator
-// is already positive (as every int64 Rational's is). make() can only fail on a zero
-// denominator, ruled out here, so the assert-guarded dereference never throws — mirroring
-// bigrational.cppm's own divide_checked pattern.
-[[nodiscard]] auto bigrat_from_i64(std::int64_t num, std::int64_t den) -> BigRational {
-    auto r = BigRational::make(BigInt::from_i64(num), BigInt::from_i64(den));
-    assert(r.has_value() && "canonical int64 Rational always has a non-zero denominator");
-    return *r;
-}
-
-// Exact BigInt -> int64: render to decimal and re-parse. std::from_chars reports an
-// out-of-range magnitude, which we surface as "does not fit the int64 tier".
-[[nodiscard]] auto bigint_to_i64(const BigInt& x) -> std::optional<std::int64_t> {
-    const std::string s = x.to_string();
-    std::int64_t out = 0;
-    const auto res = parse_number(s, out);
-    if (res.ec != std::errc{} || res.length != s.size()) {
-        return std::nullopt;
-    }
-    return out;
 }
 
 }  // namespace
@@ -66,15 +42,6 @@ auto BigRationalPoly::monomial(const BigRational& coeff, std::size_t degree) -> 
     std::vector<BigRational> c(degree + 1);  // BigRational{} default is the canonical zero
     c[degree] = coeff;
     return BigRationalPoly{std::move(c)};
-}
-
-auto BigRationalPoly::from_ratpoly(const RationalPoly& p) -> BigRationalPoly {
-    std::vector<BigRational> c;
-    c.reserve(p.coefficients().size());
-    for (const Rational& q : p.coefficients()) {
-        c.push_back(bigrat_from_i64(q.numerator(), q.denominator()));
-    }
-    return BigRationalPoly{std::move(c)};  // already trimmed (p is trimmed)
 }
 
 auto BigRationalPoly::add(const BigRationalPoly& o) const -> BigRationalPoly {
@@ -201,14 +168,6 @@ auto BigRationalPoly::gcd(const BigRationalPoly& o) const -> Result<BigRationalP
     };
     // Monic, or 0 when both are 0.
     return try_while(Pair{*this, o}, [](const Pair& p) { return !p.second.is_zero(); }, step).and_then([](const Pair& p) { return p.first.monic(); });
-}
-
-auto BigRationalPoly::to_ratpoly() const -> Result<RationalPoly> {
-    return try_transform(coeffs_, [](const BigRational& q) {
-        const auto num = bigint_to_i64(q.numerator());
-        const auto den = bigint_to_i64(q.denominator());
-        return num && den ? Rational::make(*num, *den) : make_error<Rational>(MathError::overflow);
-    }).transform(RationalPoly::from_coeffs);
 }
 
 auto BigRationalPoly::to_string(std::string_view var) const -> std::string {

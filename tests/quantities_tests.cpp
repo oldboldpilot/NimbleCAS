@@ -7,7 +7,7 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.quantities;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.reader;
 import nimblecas.symbolic;
 import nimblecas.testing;

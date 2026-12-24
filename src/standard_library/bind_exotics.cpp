@@ -4,24 +4,55 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.exotics;
+import nimblecas.pricing;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::exotics::Barrier> {
+    static constexpr std::string_view name = "one of down, up, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::exotics::Barrier>>({{"down", nimblecas::exotics::Barrier::down}, {"up", nimblecas::exotics::Barrier::up}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::exotics::Barrier> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::exotics::Barrier x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::pricing::Exercise> {
+    static constexpr std::string_view name = "one of european, american, bermudan, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::pricing::Exercise>>({{"european", nimblecas::pricing::Exercise::european}, {"american", nimblecas::pricing::Exercise::american}, {"bermudan", nimblecas::pricing::Exercise::bermudan}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::pricing::Exercise> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::pricing::Exercise x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::pricing::OptionType> {
+    static constexpr std::string_view name = "one of call, put, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::pricing::OptionType>>({{"call", nimblecas::pricing::OptionType::call}, {"put", nimblecas::pricing::OptionType::put}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::pricing::OptionType> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::pricing::OptionType x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::pricing::OptionSpec> {
+    static constexpr std::string_view name = "a record of spot, strike, rate, dividend_yield, volatility, time_to_expiry, type";
+    static constexpr auto members = std::to_array<std::string_view>({"spot", "strike", "rate", "dividend_yield", "volatility", "time_to_expiry", "type"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("spot", x.spot, false); f("strike", x.strike, false); f("rate", x.rate, false); f("dividend_yield", x.dividend_yield, false); f("volatility", x.volatility, false); f("time_to_expiry", x.time_to_expiry, false); f("type", x.type, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::pricing::OptionSpec> { return read_struct<nimblecas::pricing::OptionSpec>(v); }
+    static inline auto to(const nimblecas::pricing::OptionSpec& x) -> Value { return Value{Record{Field{"spot", Conversion<std::remove_cvref_t<decltype(x.spot)>>::to(x.spot)}, Field{"strike", Conversion<std::remove_cvref_t<decltype(x.strike)>>::to(x.strike)}, Field{"rate", Conversion<std::remove_cvref_t<decltype(x.rate)>>::to(x.rate)}, Field{"dividend_yield", Conversion<std::remove_cvref_t<decltype(x.dividend_yield)>>::to(x.dividend_yield)}, Field{"volatility", Conversion<std::remove_cvref_t<decltype(x.volatility)>>::to(x.volatility)}, Field{"time_to_expiry", Conversion<std::remove_cvref_t<decltype(x.time_to_expiry)>>::to(x.time_to_expiry)}, Field{"type", Conversion<std::remove_cvref_t<decltype(x.type)>>::to(x.type)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas::exotics {
 static auto bind_exotics_0(nimblecas::Library& library) -> void {
+    library.add("exotics", "crr_binomial", [](const OptionSpec& a0, const int& a1, const Exercise& a2) { return crr_binomial(a0, a1, a2); });
+    library.add("exotics", "barrier_analytic", [](const OptionSpec& a0, const double& a1, const Barrier& a2, const bool& a3, const double& a4) { return barrier_analytic(a0, a1, a2, a3, a4); });
+    library.add("exotics", "barrier_analytic", [](const OptionSpec& a0, const double& a1, const Barrier& a2, const bool& a3) { return barrier_analytic(a0, a1, a2, a3); });
+    library.add("exotics", "lookback_price", [](const OptionSpec& a0, const double& a1) { return lookback_price(a0, a1); });
+    library.add("exotics", "lookback_price", [](const OptionSpec& a0) { return lookback_price(a0); });
+    library.add("exotics", "fd_pde_price", [](const OptionSpec& a0, const int& a1, const int& a2, const Exercise& a3) { return fd_pde_price(a0, a1, a2, a3); });
     library.add("exotics", "margrabe_exchange", [](const double& a0, const double& a1, const double& a2, const double& a3, const double& a4, const double& a5, const double& a6, const double& a7) { return margrabe_exchange(a0, a1, a2, a3, a4, a5, a6, a7); });
     library.add("exotics", "kirk_spread", [](const double& a0, const double& a1, const double& a2, const double& a3, const double& a4, const double& a5, const double& a6, const double& a7, const double& a8, const double& a9) { return kirk_spread(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9); });
     library.add("exotics", "bivariate_normal_cdf", [](const double& a0, const double& a1, const double& a2) { return bivariate_normal_cdf(a0, a1, a2); });
+    library.add("exotics", "geske_compound", [](const OptionSpec& a0, const double& a1, const double& a2, const double& a3) { return geske_compound(a0, a1, a2, a3); });
+    library.add("exotics", "chooser_price", [](const OptionSpec& a0, const double& a1) { return chooser_price(a0, a1); });
 }
 }  // namespace nimblecas::exotics
 namespace nimblecas {

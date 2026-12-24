@@ -9,7 +9,7 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.matdecomp;  // is_symmetric, is_upper_hessenberg (reused, not duplicated)
 import nimblecas.eigen;      // characteristic_polynomial_int64 for the similarity check

@@ -4,15 +4,10 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
 import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.library.matrix;
+import nimblecas.library.rational;
 import nimblecas.matrix_functions;
 
 namespace nimblecas {
@@ -32,10 +27,6 @@ struct Conversion<nimblecas::ExponentialForm> {
     static inline auto to(const nimblecas::ExponentialForm& x) -> Value { return Value{Record{Field{"rows", Conversion<std::remove_cvref_t<decltype(x.rows)>>::to(x.rows)}, Field{"cols", Conversion<std::remove_cvref_t<decltype(x.cols)>>::to(x.cols)}, Field{"terms", Conversion<std::remove_cvref_t<decltype(x.terms)>>::to(x.terms)}}}; }
 };
 template <>
-struct Conversion<nimblecas::LieTerm> {
-    static inline auto to(const nimblecas::LieTerm& x) -> Value { return Value{Record{Field{"word", Conversion<std::remove_cvref_t<decltype(x.word)>>::to(x.word)}, Field{"coefficient", Conversion<std::remove_cvref_t<decltype(x.coefficient)>>::to(x.coefficient)}}}; }
-};
-template <>
 struct Conversion<nimblecas::SpectralComponent> {
     static inline auto to(const nimblecas::SpectralComponent& x) -> Value { return Value{Record{Field{"alpha", Conversion<std::remove_cvref_t<decltype(x.alpha)>>::to(x.alpha)}, Field{"beta", Conversion<std::remove_cvref_t<decltype(x.beta)>>::to(x.beta)}, Field{"quadratic", Conversion<std::remove_cvref_t<decltype(x.quadratic)>>::to(x.quadratic)}, Field{"index", Conversion<std::remove_cvref_t<decltype(x.index)>>::to(x.index)}, Field{"projector", Conversion<std::remove_cvref_t<decltype(x.projector)>>::to(x.projector)}, Field{"rotation", Conversion<std::remove_cvref_t<decltype(x.rotation)>>::to(x.rotation)}, Field{"nilpotent", Conversion<std::remove_cvref_t<decltype(x.nilpotent)>>::to(x.nilpotent)}}}; }
 };
@@ -45,8 +36,6 @@ static auto bind_matrix_functions_0(nimblecas::Library& library) -> void {
     library.add("matrix_functions", "spectral_decomposition", [](const Matrix& a0) { return spectral_decomposition(a0); });
     library.add("matrix_functions", "exponential_form", [](const Matrix& a0) { return exponential_form(a0); });
     library.add("matrix_functions", "affine_solution_form", [](const Matrix& a0, const Matrix& a1, const Matrix& a2) { return affine_solution_form(a0, a1, a2); });
-    library.add("matrix_functions", "bch_series", [](const std::size_t& a0) { return bch_series(a0); });
-    library.add("matrix_functions", "bch_matrices", [](const Matrix& a0, const Matrix& a1, const std::size_t& a2) { return bch_matrices(a0, a1, a2); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

@@ -4,15 +4,9 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
 import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.q_products;
 
 namespace nimblecas {
@@ -23,8 +17,13 @@ struct Conversion<nimblecas::QFactor> {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_q_products_0(nimblecas::Library& library) -> void {
+    library.add("q_products", "power_product_series", [](const std::span<const BigInt>& a0, const std::size_t& a1) { return power_product_series(a0, a1); });
+    library.add("q_products", "product_exponents", [](const QSeries& a0) { return product_exponents(a0); });
     library.add("q_products", "product_period", [](const std::span<const BigInt>& a0) { return product_period(a0); });
+    library.add("q_products", "series_dissection", [](const QSeries& a0, const std::size_t& a1, const std::size_t& a2) { return series_dissection(a0, a1, a2); });
+    library.add("q_products", "theta_series", [](const std::int64_t& a0, const std::int64_t& a1, const int& a2, const std::size_t& a3) { return theta_series(a0, a1, a2, a3); });
     library.add("q_products", "theta_product", [](const std::int64_t& a0, const std::int64_t& a1, const int& a2) { return theta_product(a0, a1, a2); });
+    library.add("q_products", "andrews_gordon_series", [](const std::int64_t& a0, const std::int64_t& a1, const std::size_t& a2) { return andrews_gordon_series(a0, a1, a2); });
     library.add("q_products", "andrews_gordon_product", [](const std::int64_t& a0, const std::int64_t& a1) { return andrews_gordon_product(a0, a1); });
 }
 }  // namespace nimblecas

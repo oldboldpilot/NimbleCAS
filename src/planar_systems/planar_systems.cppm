@@ -19,7 +19,7 @@ import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.mvpoly;
-import nimblecas.roots;
+import nimblecas.roots.real_roots;
 import nimblecas.odesolve;
 import nimblecas.floquet;
 

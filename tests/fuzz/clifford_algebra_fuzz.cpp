@@ -11,10 +11,15 @@ import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.clifford_algebra;
+import nimblecas.clifford_algebra.multivector;
+import nimblecas.clifford_algebra.symbolic;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.rational;
+import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 import nimblecas.hypercomplex;
-import nimblecas.ratpoly;
+import nimblecas.hypercomplex.signature;
+import nimblecas.ratpoly.rational;
 import nimblecas.symbolic;
 
 using namespace nimblecas;

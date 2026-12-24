@@ -4,28 +4,32 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.astro_time;
+import nimblecas.astrodynamics;
 
 namespace nimblecas {
 template <>
 struct Conversion<nimblecas::astro::Ellipsoid> {
     static inline auto to(const nimblecas::astro::Ellipsoid& x) -> Value { return Value{Record{Field{"radius", Conversion<std::remove_cvref_t<decltype(x.radius)>>::to(x.radius)}, Field{"flattening", Conversion<std::remove_cvref_t<decltype(x.flattening)>>::to(x.flattening)}}}; }
 };
+template <>
+struct Conversion<nimblecas::astro::Spherical> {
+    static inline auto to(const nimblecas::astro::Spherical& x) -> Value { return Value{Record{Field{"longitude", Conversion<std::remove_cvref_t<decltype(x.longitude)>>::to(x.longitude)}, Field{"latitude", Conversion<std::remove_cvref_t<decltype(x.latitude)>>::to(x.latitude)}, Field{"radius", Conversion<std::remove_cvref_t<decltype(x.radius)>>::to(x.radius)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas::astro {
 static auto bind_astro_time_0(nimblecas::Library& library) -> void {
     library.add("astro_time", "delta_at", [](const int& a0, const int& a1, const int& a2) { return delta_at(a0, a1, a2); });
+    library.add("astro_time", "rotate_vector", [](const Matrix3& a0, const Vec3& a1) { return rotate_vector(a0, a1); });
+    library.add("astro_time", "rotate_back", [](const Matrix3& a0, const Vec3& a1) { return rotate_back(a0, a1); });
     library.add("astro_time", "wgs84", []() { return wgs84(); });
     library.add("astro_time", "grs80", []() { return grs80(); });
+    library.add("astro_time", "spherical_from_vector", [](const Vec3& a0) { return spherical_from_vector(a0); });
+    library.add("astro_time", "ecliptic_from_equatorial", [](const Vec3& a0, const double& a1) { return ecliptic_from_equatorial(a0, a1); });
+    library.add("astro_time", "equatorial_from_ecliptic", [](const Vec3& a0, const double& a1) { return equatorial_from_ecliptic(a0, a1); });
+    library.add("astro_time", "galactic_from_icrs", [](const Vec3& a0) { return galactic_from_icrs(a0); });
+    library.add("astro_time", "icrs_from_galactic", [](const Vec3& a0) { return icrs_from_galactic(a0); });
 }
 }  // namespace nimblecas::astro
 namespace nimblecas {

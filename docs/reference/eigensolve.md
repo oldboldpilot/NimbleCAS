@@ -22,7 +22,7 @@ over the rationals, [`krylov`](krylov.md).
 
 ## Limits
 
-- `kMaxDenseSize`: 2000. Most dense functions refuse a matrix with more than 2000 rows; `schur_decomposition` accepts up to 4000. A `DenseMatrix` with a side above 4000 is empty, which every function refuses.
+- `kMaxDenseSize`: 2000. Most dense functions refuse a square matrix with more than 2000 rows. `schur_decomposition` accepts up to 4000. Singular value decompositions limit only the smaller side to 2000. `krylov_schur` is `not_implemented` for a basis of more than 2000 vectors.
 - `pseudospectrum`: at least 2 points in each direction, and at most 250000 points in all.
 - `pseudospectral_abscissa`, `pseudospectral_radius`: `eps` above zero and below 1e100; at most 100 rows; the Frobenius norm of `a` below 1e100.
 - `winding_count`, `contour_eigen`: about 200000 evaluations of the matrix function at most.

@@ -11,6 +11,7 @@ export module nimblecas.hypercomplex;
 
 import std;
 import nimblecas.core;
+import nimblecas.hypercomplex.signature;
 import nimblecas.bigrational;
 
 export namespace nimblecas {
@@ -235,12 +236,6 @@ using MulticomplexFunction =
 // anticommute, with e_k^2 = +1 for the first p, -1 for the next q and 0 for the last r. A basis
 // blade is a bitmask: bit k-1 stands for e_k, and the factors are taken in increasing order.
 // ---------------------------------------------------------------------------
-struct Signature {
-    std::size_t p{};
-    std::size_t q{};
-    std::size_t r{};
-    [[nodiscard]] auto operator==(const Signature&) const -> bool = default;
-};
 
 class Multivector {
 public:

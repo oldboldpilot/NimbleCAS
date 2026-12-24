@@ -4,22 +4,30 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.level_units;
+import nimblecas.units;
+import nimblecas.unit_arguments;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::levels::LogarithmBase> {
+    static constexpr std::string_view name = "one of two, e, ten, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::levels::LogarithmBase>>({{"two", nimblecas::levels::LogarithmBase::two}, {"e", nimblecas::levels::LogarithmBase::e}, {"ten", nimblecas::levels::LogarithmBase::ten}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::levels::LogarithmBase> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::levels::LogarithmBase x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::levels::LevelUnit> {
+    static inline auto to(const nimblecas::levels::LevelUnit& x) -> Value { return Value{Record{Field{"name", Conversion<std::remove_cvref_t<decltype(x.name)>>::to(x.name)}, Field{"multiplier", Conversion<std::remove_cvref_t<decltype(x.multiplier)>>::to(x.multiplier)}, Field{"base", Conversion<std::remove_cvref_t<decltype(x.base)>>::to(x.base)}, Field{"reference", Conversion<std::remove_cvref_t<decltype(x.reference)>>::to(x.reference)}, Field{"root_power", Conversion<std::remove_cvref_t<decltype(x.root_power)>>::to(x.root_power)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas::levels {
 static auto bind_level_units_0(nimblecas::Library& library) -> void {
+    library.add("level_units", "level_unit", [](const std::string_view& a0) { return level_unit(a0); });
     library.add("level_units", "level_unit_names", []() { return level_unit_names(); });
+    library.add("level_units", "read_level", [](const std::string_view& a0) { return read_level(a0); });
 }
 }  // namespace nimblecas::levels
 namespace nimblecas {

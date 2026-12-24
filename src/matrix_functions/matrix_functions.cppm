@@ -22,10 +22,8 @@ export module nimblecas.matrix_functions;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
-import nimblecas.symbolic;
-import nimblecas.bigrational;
 
 export namespace nimblecas {
 
@@ -50,6 +48,9 @@ struct SpectralComponent {
 
 // The components of a square rational matrix. The projectors sum to the identity.
 [[nodiscard]] auto spectral_decomposition(const Matrix& a) -> Result<std::vector<SpectralComponent>>;
+// N^j P / j! for j below the index of the component: the matrices that belong to the derivatives of a function there.
+// domain_error for an index above the size, which no component has.
+[[nodiscard]] auto nilpotent_powers(const SpectralComponent& c) -> Result<std::vector<Matrix>>;
 
 // The time factor of one term of exp(tA). With w = sqrt(|beta|):
 //   plain    1
@@ -90,43 +91,6 @@ struct ExponentialForm {
 [[nodiscard]] auto value_at_zero(const ExponentialForm& f) -> Result<Matrix>;
 // The value at t in double precision, row-major.
 [[nodiscard]] auto evaluate_form(const ExponentialForm& f, double t) -> Result<std::vector<double>>;
-// The entries as expressions in the symbol `t`, using exp, cos, sin, cosh and sinh.
-[[nodiscard]] auto form_to_expr(const ExponentialForm& f, const std::string& t)
-    -> Result<std::vector<std::vector<Expr>>>;
-
-// f^(order)(point) as an expression.
-using SymbolicDerivatives =
-    std::function<Result<Expr>(std::size_t order, const Expr& point)>;
-
-// f(A) by Hermite interpolation on the spectrum: the sum over components of
-// f^(j)(lambda) N^j / j!. `f` is assumed analytic at the eigenvalues. Rational and real quadratic
-// eigenvalues (written with sqrt(beta) = beta^(1/2)); a complex pair is not_implemented, since
-// Expr has no imaginary unit.
-[[nodiscard]] auto primary_matrix_function(const Matrix& a, const SymbolicDerivatives& f)
-    -> Result<std::vector<std::vector<Expr>>>;
-
-// --- Baker-Campbell-Hausdorff ------------------------------------------------
-
-// coefficient * [w1, [w2, ... [w(n-1), wn]]] where w is a word in the letters X and Y. A word of
-// one letter stands for that letter.
-struct LieTerm {
-    std::string word;
-    BigRational coefficient;
-
-    [[nodiscard]] auto operator==(const LieTerm&) const -> bool = default;
-};
-
-// The largest degree of the two functions below.
-inline constexpr std::size_t kMaxBchDegree = 10;
-
-// The terms of degrees 1..max_degree of Z = log(e^X e^Y) in the free Lie algebra, by Dynkin's
-// formula; the entry at index d - 1 holds degree d. The bracket words are not a basis: they are
-// not reduced by the Jacobi identity.
-[[nodiscard]] auto bch_series(std::size_t max_degree)
-    -> Result<std::vector<std::vector<LieTerm>>>;
-// The same terms evaluated on two square rational matrices of one size.
-[[nodiscard]] auto bch_matrices(const Matrix& x, const Matrix& y, std::size_t max_degree)
-    -> Result<std::vector<Matrix>>;
 
 // --- Dense complex matrices ----------------------------------------------------
 

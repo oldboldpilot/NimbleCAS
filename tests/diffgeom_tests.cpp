@@ -10,7 +10,7 @@ import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.tensor;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.diffgeom;
 import nimblecas.testing;
 

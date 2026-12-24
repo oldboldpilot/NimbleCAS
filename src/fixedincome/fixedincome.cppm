@@ -41,7 +41,7 @@ export module nimblecas.fixedincome;
 
 import std;
 import nimblecas.core;
-import nimblecas.finance;
+import nimblecas.finance.date;
 
 export namespace nimblecas::fixedincome {
 

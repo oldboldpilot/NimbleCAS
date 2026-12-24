@@ -14,7 +14,8 @@ import nimblecas.big_ball;
 import nimblecas.ball_evaluation;
 import nimblecas.elementary_tower;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 
 using namespace nimblecas;
 
@@ -42,6 +43,7 @@ auto round_trip(const Expr& a, const Expr& b, i64 first, i64 second, i64 n, i64 
     }
     std::size_t asked = 0;
     std::size_t tried = 0;
+    bool undefined = false;
     // One of the choices of signs is the one at the point.
     for (std::size_t choice = 0; choice < (1UZ << asked) || choice == 0; ++choice) {
         std::vector<bool> signs;
@@ -52,8 +54,10 @@ auto round_trip(const Expr& a, const Expr& b, i64 first, i64 second, i64 n, i64 
         if (reading == std::unexpected(MathError::not_implemented)) {
             return fuzz::skip();
         }
+        bool defined_there = false;
         const auto same = reading.and_then([&](const TowerReading& r) {
             asked = std::min(r.signs_asked, 4UZ);
+            defined_there = r.possible;
             return r.possible ? tower_expression(r, r.elements.front()) : make_error<std::pair<Expr, Expr>>(MathError::domain_error);
         }).and_then([&](const std::pair<Expr, Expr>& parts) {
             return zip_results(separate_from_zero(minus(e, parts.first), at, 8192), separate_from_zero(parts.second, at, 8192));
@@ -62,12 +66,16 @@ auto round_trip(const Expr& a, const Expr& b, i64 first, i64 second, i64 n, i64 
             return real.sign == 0 && imaginary.sign == 0 && (real.exact || real.zero_bits > 60);
         });
         ++tried;
+        undefined = undefined || (defined_there && same == std::unexpected(MathError::domain_error));
         if (same.value_or(false)) {
             return fuzz::pass();
         }
         if (same == std::unexpected(MathError::not_converged) || same == std::unexpected(MathError::division_by_zero)) {
             return fuzz::skip();  // asin(1) as atan(1/sqrt(0))
         }
+    }
+    if (undefined) {
+        return fuzz::skip();  // (0^y)^x as exp(x log(0^y)): the element holds where bases are positive
     }
     return std::format("no choice of {} gives the value of {}", tried, e.to_string());
 }

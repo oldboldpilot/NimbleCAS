@@ -6,9 +6,9 @@ module nimblecas.yieldcurve;
 import std;
 import nimblecas.core;
 import nimblecas.finance;
+import nimblecas.finance.date;
 import nimblecas.nlsolve;
 import nimblecas.statbase;
-import nimblecas.bigrational;
 
 namespace nimblecas::yieldcurve {
 namespace {

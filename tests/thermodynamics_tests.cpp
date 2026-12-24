@@ -8,7 +8,7 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.reader;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.thermodynamics;
 import nimblecas.testing;
 

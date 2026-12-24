@@ -4,9 +4,10 @@
 module nimblecas.lp;
 
 import nimblecas.railway;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
+import nimblecas.ratpoly;
 
 namespace nimblecas {
 namespace {
@@ -15,11 +16,11 @@ namespace {
 using Row = std::vector<BigRational>;
 
 [[nodiscard]] auto widen(const Rational& r) -> BigRational {
-    return BigRationalPoly::from_ratpoly(RationalPoly::constant(r)).coefficient(0);
+    return to_bigratpoly(RationalPoly::constant(r)).coefficient(0);
 }
 
 [[nodiscard]] auto narrow(const BigRational& v) -> Result<Rational> {
-    return BigRationalPoly::constant(v).to_ratpoly().transform(
+    return to_ratpoly(BigRationalPoly::constant(v)).transform(
         [](const RationalPoly& c) { return c.coefficient(0); });
 }
 

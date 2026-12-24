@@ -6,7 +6,7 @@ module nimblecas.parameter_integrals;
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.expand;
@@ -14,7 +14,8 @@ import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.quadrature;
 import nimblecas.expr_operators;
-import nimblecas.tensor_algebra;
+import nimblecas.expr_operators.exact;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.complex_expressions;
 import nimblecas.reduction_formulae;
 

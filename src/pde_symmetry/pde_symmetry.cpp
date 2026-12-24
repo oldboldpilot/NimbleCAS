@@ -9,11 +9,12 @@ import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.diff;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.mvpoly;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.pde_analysis;
 import nimblecas.rational_null_space;
 

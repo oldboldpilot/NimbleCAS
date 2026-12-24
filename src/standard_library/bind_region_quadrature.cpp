@@ -4,14 +4,6 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.region_quadrature;
 
@@ -24,6 +16,7 @@ struct Conversion<nimblecas::SimplexRule> {
 namespace nimblecas {
 static auto bind_region_quadrature_0(nimblecas::Library& library) -> void {
     library.add("region_quadrature", "simplex_rule", [](const int& a0, const int& a1) { return simplex_rule(a0, a1); });
+    library.add("region_quadrature", "simplex_volume", [](const IntegrationSimplex& a0) { return simplex_volume(a0); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

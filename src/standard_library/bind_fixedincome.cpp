@@ -4,29 +4,57 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.fixedincome;
+import nimblecas.finance.date;
+import nimblecas.function_arguments;
+import nimblecas.date_arguments;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::finance::DayCount> {
+    static constexpr std::string_view name = "one of thirty_360, actual_actual_isda, actual_360, actual_365, thirty_360e, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::finance::DayCount>>({{"thirty_360", nimblecas::finance::DayCount::thirty_360}, {"actual_actual_isda", nimblecas::finance::DayCount::actual_actual_isda}, {"actual_360", nimblecas::finance::DayCount::actual_360}, {"actual_365", nimblecas::finance::DayCount::actual_365}, {"thirty_360e", nimblecas::finance::DayCount::thirty_360e}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::finance::DayCount> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::finance::DayCount x) -> Value { return enumerator_to(x, table); }
+};
 template <>
 struct Conversion<nimblecas::fixedincome::AmortizationSchedule> {
     static inline auto to(const nimblecas::fixedincome::AmortizationSchedule& x) -> Value { return Value{Record{Field{"payment", Conversion<std::remove_cvref_t<decltype(x.payment)>>::to(x.payment)}, Field{"interest", Conversion<std::remove_cvref_t<decltype(x.interest)>>::to(x.interest)}, Field{"principal", Conversion<std::remove_cvref_t<decltype(x.principal)>>::to(x.principal)}, Field{"balance", Conversion<std::remove_cvref_t<decltype(x.balance)>>::to(x.balance)}}}; }
 };
+template <>
+struct Conversion<nimblecas::fixedincome::DatedCashflows> {
+    static inline auto to(const nimblecas::fixedincome::DatedCashflows& x) -> Value { return Value{Record{Field{"amounts", Conversion<std::remove_cvref_t<decltype(x.amounts)>>::to(x.amounts)}, Field{"dates", Conversion<std::remove_cvref_t<decltype(x.dates)>>::to(x.dates)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas::fixedincome {
 static auto bind_fixedincome_0(nimblecas::Library& library) -> void {
+    library.add("fixedincome", "dv01", [](const finance::Date& a0, const finance::Date& a1, const double& a2, const double& a3, const double& a4, const int& a5, const finance::DayCount& a6) { return dv01(a0, a1, a2, a3, a4, a5, a6); });
+    library.add("fixedincome", "pv01", [](const finance::Date& a0, const finance::Date& a1, const double& a2, const double& a3, const double& a4, const int& a5, const finance::DayCount& a6) { return pv01(a0, a1, a2, a3, a4, a5, a6); });
+    library.add("fixedincome", "duration_from_price", [](const finance::Date& a0, const finance::Date& a1, const double& a2, const double& a3, const double& a4, const int& a5, const finance::DayCount& a6, const double& a7) { return duration_from_price(a0, a1, a2, a3, a4, a5, a6, a7); });
+    library.add("fixedincome", "duration_from_price", [](const finance::Date& a0, const finance::Date& a1, const double& a2, const double& a3, const double& a4, const int& a5, const finance::DayCount& a6) { return duration_from_price(a0, a1, a2, a3, a4, a5, a6); });
     library.add("fixedincome", "effective_duration", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::function<double(double)>& a2, const double& a3) { return effective_duration(a0, a1, a2, a3); });
     library.add("fixedincome", "effective_duration", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::function<double(double)>& a2) { return effective_duration(a0, a1, a2); });
     library.add("fixedincome", "key_rate_durations", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::function<double(double)>& a2, const std::span<const double>& a3, const double& a4) { return key_rate_durations(a0, a1, a2, a3, a4); });
     library.add("fixedincome", "key_rate_durations", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::function<double(double)>& a2, const std::span<const double>& a3) { return key_rate_durations(a0, a1, a2, a3); });
+    library.add("fixedincome", "cfdates", [](const finance::Date& a0, const finance::Date& a1, const int& a2) { return cfdates(a0, a1, a2); });
+    library.add("fixedincome", "cfamounts", [](const finance::Date& a0, const finance::Date& a1, const double& a2, const int& a3, const finance::DayCount& a4, const double& a5, const double& a6, const std::optional<finance::Date>& a7) { return cfamounts(a0, a1, a2, a3, a4, a5, a6, a7); });
+    library.add("fixedincome", "cfamounts", [](const finance::Date& a0, const finance::Date& a1, const double& a2, const int& a3, const finance::DayCount& a4, const double& a5, const double& a6) { return cfamounts(a0, a1, a2, a3, a4, a5, a6); });
+    library.add("fixedincome", "cfamounts", [](const finance::Date& a0, const finance::Date& a1, const double& a2, const int& a3, const finance::DayCount& a4, const double& a5) { return cfamounts(a0, a1, a2, a3, a4, a5); });
+    library.add("fixedincome", "cfamounts", [](const finance::Date& a0, const finance::Date& a1, const double& a2, const int& a3, const finance::DayCount& a4) { return cfamounts(a0, a1, a2, a3, a4); });
+    library.add("fixedincome", "coup_pcd", [](const finance::Date& a0, const finance::Date& a1, const int& a2) { return coup_pcd(a0, a1, a2); });
+    library.add("fixedincome", "coup_ncd", [](const finance::Date& a0, const finance::Date& a1, const int& a2) { return coup_ncd(a0, a1, a2); });
+    library.add("fixedincome", "coup_days_bs", [](const finance::Date& a0, const finance::Date& a1, const int& a2, const finance::DayCount& a3) { return coup_days_bs(a0, a1, a2, a3); });
+    library.add("fixedincome", "coup_days_nc", [](const finance::Date& a0, const finance::Date& a1, const int& a2, const finance::DayCount& a3) { return coup_days_nc(a0, a1, a2, a3); });
+    library.add("fixedincome", "coup_days", [](const finance::Date& a0, const finance::Date& a1, const int& a2, const finance::DayCount& a3) { return coup_days(a0, a1, a2, a3); });
+    library.add("fixedincome", "odd_first_price", [](const finance::Date& a0, const finance::Date& a1, const finance::Date& a2, const finance::Date& a3, const double& a4, const double& a5, const double& a6, const int& a7, const finance::DayCount& a8) { return odd_first_price(a0, a1, a2, a3, a4, a5, a6, a7, a8); });
+    library.add("fixedincome", "odd_first_yield", [](const finance::Date& a0, const finance::Date& a1, const finance::Date& a2, const finance::Date& a3, const double& a4, const double& a5, const double& a6, const int& a7, const finance::DayCount& a8) { return odd_first_yield(a0, a1, a2, a3, a4, a5, a6, a7, a8); });
+    library.add("fixedincome", "odd_last_price", [](const finance::Date& a0, const finance::Date& a1, const finance::Date& a2, const double& a3, const double& a4, const double& a5, const int& a6, const finance::DayCount& a7) { return odd_last_price(a0, a1, a2, a3, a4, a5, a6, a7); });
+    library.add("fixedincome", "odd_last_yield", [](const finance::Date& a0, const finance::Date& a1, const finance::Date& a2, const double& a3, const double& a4, const double& a5, const int& a6, const finance::DayCount& a7) { return odd_last_yield(a0, a1, a2, a3, a4, a5, a6, a7); });
+    library.add("fixedincome", "price_mat", [](const finance::Date& a0, const finance::Date& a1, const finance::Date& a2, const double& a3, const double& a4, const finance::DayCount& a5) { return price_mat(a0, a1, a2, a3, a4, a5); });
+    library.add("fixedincome", "yield_mat", [](const finance::Date& a0, const finance::Date& a1, const finance::Date& a2, const double& a3, const double& a4, const finance::DayCount& a5) { return yield_mat(a0, a1, a2, a3, a4, a5); });
+    library.add("fixedincome", "accrint_mat", [](const finance::Date& a0, const finance::Date& a1, const double& a2, const finance::DayCount& a3, const double& a4) { return accrint_mat(a0, a1, a2, a3, a4); });
+    library.add("fixedincome", "accrint_mat", [](const finance::Date& a0, const finance::Date& a1, const double& a2, const finance::DayCount& a3) { return accrint_mat(a0, a1, a2, a3); });
     library.add("fixedincome", "z_spread", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::function<double(double)>& a2, const double& a3) { return z_spread(a0, a1, a2, a3); });
     library.add("fixedincome", "simple_to_compound", [](const double& a0, const double& a1) { return simple_to_compound(a0, a1); });
     library.add("fixedincome", "compound_to_simple", [](const double& a0, const double& a1) { return compound_to_simple(a0, a1); });

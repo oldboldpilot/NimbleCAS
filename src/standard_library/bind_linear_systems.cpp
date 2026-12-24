@@ -4,33 +4,120 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
+import nimblecas.dense_matrix;
 import nimblecas.library;
+import nimblecas.library.dense_matrix;
 import nimblecas.linear_systems;
+import nimblecas.system_arguments;
 
 namespace nimblecas {
 template <>
-struct Conversion<nimblecas::lti::RealMatrix> {
-    static inline auto to(const nimblecas::lti::RealMatrix& x) -> Value { return Value{Record{Field{"rows", Conversion<std::remove_cvref_t<decltype(x.rows)>>::to(x.rows)}, Field{"cols", Conversion<std::remove_cvref_t<decltype(x.cols)>>::to(x.cols)}, Field{"values", Conversion<std::remove_cvref_t<decltype(x.values)>>::to(x.values)}}}; }
+struct Conversion<nimblecas::lti::StateSpace> {
+    static constexpr std::string_view name = "a record of a, b, c, d, dt";
+    static constexpr auto members = std::to_array<std::string_view>({"a", "b", "c", "d", "dt"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("a", x.a, true); f("b", x.b, true); f("c", x.c, true); f("d", x.d, true); f("dt", x.dt, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::lti::StateSpace> { return read_struct<nimblecas::lti::StateSpace>(v); }
+    static inline auto to(const nimblecas::lti::StateSpace& x) -> Value { return Value{Record{Field{"a", Conversion<std::remove_cvref_t<decltype(x.a)>>::to(x.a)}, Field{"b", Conversion<std::remove_cvref_t<decltype(x.b)>>::to(x.b)}, Field{"c", Conversion<std::remove_cvref_t<decltype(x.c)>>::to(x.c)}, Field{"d", Conversion<std::remove_cvref_t<decltype(x.d)>>::to(x.d)}, Field{"dt", Conversion<std::remove_cvref_t<decltype(x.dt)>>::to(x.dt)}}}; }
 };
 template <>
-struct Conversion<nimblecas::lti::RootDistribution> {
-    static inline auto to(const nimblecas::lti::RootDistribution& x) -> Value { return Value{Record{Field{"stable", Conversion<std::remove_cvref_t<decltype(x.stable)>>::to(x.stable)}, Field{"marginal", Conversion<std::remove_cvref_t<decltype(x.marginal)>>::to(x.marginal)}, Field{"unstable", Conversion<std::remove_cvref_t<decltype(x.unstable)>>::to(x.unstable)}}}; }
+struct Conversion<nimblecas::lti::Balanced> {
+    static inline auto to(const nimblecas::lti::Balanced& x) -> Value { return Value{Record{Field{"system", Conversion<std::remove_cvref_t<decltype(x.system)>>::to(x.system)}, Field{"scaling", Conversion<std::remove_cvref_t<decltype(x.scaling)>>::to(x.scaling)}}}; }
 };
 template <>
-struct Conversion<nimblecas::lti::RouthTable> {
-    static inline auto to(const nimblecas::lti::RouthTable& x) -> Value { return Value{Record{Field{"rows", Conversion<std::remove_cvref_t<decltype(x.rows)>>::to(x.rows)}, Field{"first_column", Conversion<std::remove_cvref_t<decltype(x.first_column)>>::to(x.first_column)}}}; }
+struct Conversion<nimblecas::lti::BodePoint> {
+    static inline auto to(const nimblecas::lti::BodePoint& x) -> Value { return Value{Record{Field{"omega", Conversion<std::remove_cvref_t<decltype(x.omega)>>::to(x.omega)}, Field{"magnitude", Conversion<std::remove_cvref_t<decltype(x.magnitude)>>::to(x.magnitude)}, Field{"magnitude_db", Conversion<std::remove_cvref_t<decltype(x.magnitude_db)>>::to(x.magnitude_db)}, Field{"phase_deg", Conversion<std::remove_cvref_t<decltype(x.phase_deg)>>::to(x.phase_deg)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::BreakawayPoint> {
+    static inline auto to(const nimblecas::lti::BreakawayPoint& x) -> Value { return Value{Record{Field{"point", Conversion<std::remove_cvref_t<decltype(x.point)>>::to(x.point)}, Field{"gain", Conversion<std::remove_cvref_t<decltype(x.gain)>>::to(x.gain)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::Discretization> {
+    static constexpr std::string_view name = "one of zero_order_hold, first_order_hold, tustin, matched, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::lti::Discretization>>({{"zero_order_hold", nimblecas::lti::Discretization::zero_order_hold}, {"first_order_hold", nimblecas::lti::Discretization::first_order_hold}, {"tustin", nimblecas::lti::Discretization::tustin}, {"matched", nimblecas::lti::Discretization::matched}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::lti::Discretization> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::lti::Discretization x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::lti::GainCrossover> {
+    static inline auto to(const nimblecas::lti::GainCrossover& x) -> Value { return Value{Record{Field{"omega", Conversion<std::remove_cvref_t<decltype(x.omega)>>::to(x.omega)}, Field{"phase_margin_deg", Conversion<std::remove_cvref_t<decltype(x.phase_margin_deg)>>::to(x.phase_margin_deg)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::Gramians> {
+    static inline auto to(const nimblecas::lti::Gramians& x) -> Value { return Value{Record{Field{"controllability", Conversion<std::remove_cvref_t<decltype(x.controllability)>>::to(x.controllability)}, Field{"observability", Conversion<std::remove_cvref_t<decltype(x.observability)>>::to(x.observability)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::HinfNorm> {
+    static inline auto to(const nimblecas::lti::HinfNorm& x) -> Value { return Value{Record{Field{"norm", Conversion<std::remove_cvref_t<decltype(x.norm)>>::to(x.norm)}, Field{"peak_frequency", Conversion<std::remove_cvref_t<decltype(x.peak_frequency)>>::to(x.peak_frequency)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::Hold> {
+    static constexpr std::string_view name = "one of zero_order, first_order, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::lti::Hold>>({{"zero_order", nimblecas::lti::Hold::zero_order}, {"first_order", nimblecas::lti::Hold::first_order}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::lti::Hold> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::lti::Hold x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::lti::KalmanDecomposition> {
+    static inline auto to(const nimblecas::lti::KalmanDecomposition& x) -> Value { return Value{Record{Field{"system", Conversion<std::remove_cvref_t<decltype(x.system)>>::to(x.system)}, Field{"t", Conversion<std::remove_cvref_t<decltype(x.t)>>::to(x.t)}, Field{"controllable_observable", Conversion<std::remove_cvref_t<decltype(x.controllable_observable)>>::to(x.controllable_observable)}, Field{"controllable_unobservable", Conversion<std::remove_cvref_t<decltype(x.controllable_unobservable)>>::to(x.controllable_unobservable)}, Field{"uncontrollable_observable", Conversion<std::remove_cvref_t<decltype(x.uncontrollable_observable)>>::to(x.uncontrollable_observable)}, Field{"uncontrollable_unobservable", Conversion<std::remove_cvref_t<decltype(x.uncontrollable_unobservable)>>::to(x.uncontrollable_unobservable)}, Field{"threshold", Conversion<std::remove_cvref_t<decltype(x.threshold)>>::to(x.threshold)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::PhaseCrossover> {
+    static inline auto to(const nimblecas::lti::PhaseCrossover& x) -> Value { return Value{Record{Field{"omega", Conversion<std::remove_cvref_t<decltype(x.omega)>>::to(x.omega)}, Field{"gain_factor", Conversion<std::remove_cvref_t<decltype(x.gain_factor)>>::to(x.gain_factor)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::Margins> {
+    static inline auto to(const nimblecas::lti::Margins& x) -> Value { return Value{Record{Field{"closed_loop_stable", Conversion<std::remove_cvref_t<decltype(x.closed_loop_stable)>>::to(x.closed_loop_stable)}, Field{"phase_crossovers", Conversion<std::remove_cvref_t<decltype(x.phase_crossovers)>>::to(x.phase_crossovers)}, Field{"gain_crossovers", Conversion<std::remove_cvref_t<decltype(x.gain_crossovers)>>::to(x.gain_crossovers)}, Field{"gain_margin", Conversion<std::remove_cvref_t<decltype(x.gain_margin)>>::to(x.gain_margin)}, Field{"lower_gain_margin", Conversion<std::remove_cvref_t<decltype(x.lower_gain_margin)>>::to(x.lower_gain_margin)}, Field{"phase_margin_deg", Conversion<std::remove_cvref_t<decltype(x.phase_margin_deg)>>::to(x.phase_margin_deg)}, Field{"delay_margin", Conversion<std::remove_cvref_t<decltype(x.delay_margin)>>::to(x.delay_margin)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::MinimalRealization> {
+    static inline auto to(const nimblecas::lti::MinimalRealization& x) -> Value { return Value{Record{Field{"system", Conversion<std::remove_cvref_t<decltype(x.system)>>::to(x.system)}, Field{"removed", Conversion<std::remove_cvref_t<decltype(x.removed)>>::to(x.removed)}, Field{"threshold", Conversion<std::remove_cvref_t<decltype(x.threshold)>>::to(x.threshold)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::NicholsPoint> {
+    static inline auto to(const nimblecas::lti::NicholsPoint& x) -> Value { return Value{Record{Field{"omega", Conversion<std::remove_cvref_t<decltype(x.omega)>>::to(x.omega)}, Field{"phase_deg", Conversion<std::remove_cvref_t<decltype(x.phase_deg)>>::to(x.phase_deg)}, Field{"magnitude_db", Conversion<std::remove_cvref_t<decltype(x.magnitude_db)>>::to(x.magnitude_db)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::NyquistData> {
+    static inline auto to(const nimblecas::lti::NyquistData& x) -> Value { return Value{Record{Field{"contour", Conversion<std::remove_cvref_t<decltype(x.contour)>>::to(x.contour)}, Field{"values", Conversion<std::remove_cvref_t<decltype(x.values)>>::to(x.values)}, Field{"encirclements", Conversion<std::remove_cvref_t<decltype(x.encirclements)>>::to(x.encirclements)}, Field{"open_loop_unstable", Conversion<std::remove_cvref_t<decltype(x.open_loop_unstable)>>::to(x.open_loop_unstable)}, Field{"closed_loop_unstable", Conversion<std::remove_cvref_t<decltype(x.closed_loop_unstable)>>::to(x.closed_loop_unstable)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::RankDecision> {
+    static inline auto to(const nimblecas::lti::RankDecision& x) -> Value { return Value{Record{Field{"rank", Conversion<std::remove_cvref_t<decltype(x.rank)>>::to(x.rank)}, Field{"threshold", Conversion<std::remove_cvref_t<decltype(x.threshold)>>::to(x.threshold)}, Field{"smallest_kept", Conversion<std::remove_cvref_t<decltype(x.smallest_kept)>>::to(x.smallest_kept)}, Field{"largest_dropped", Conversion<std::remove_cvref_t<decltype(x.largest_dropped)>>::to(x.largest_dropped)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::Reduction> {
+    static inline auto to(const nimblecas::lti::Reduction& x) -> Value { return Value{Record{Field{"system", Conversion<std::remove_cvref_t<decltype(x.system)>>::to(x.system)}, Field{"hankel", Conversion<std::remove_cvref_t<decltype(x.hankel)>>::to(x.hankel)}, Field{"error_bound", Conversion<std::remove_cvref_t<decltype(x.error_bound)>>::to(x.error_bound)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::Response> {
+    static inline auto to(const nimblecas::lti::Response& x) -> Value { return Value{Record{Field{"times", Conversion<std::remove_cvref_t<decltype(x.times)>>::to(x.times)}, Field{"outputs", Conversion<std::remove_cvref_t<decltype(x.outputs)>>::to(x.outputs)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::RootLocus> {
+    static inline auto to(const nimblecas::lti::RootLocus& x) -> Value { return Value{Record{Field{"gains", Conversion<std::remove_cvref_t<decltype(x.gains)>>::to(x.gains)}, Field{"branches", Conversion<std::remove_cvref_t<decltype(x.branches)>>::to(x.branches)}, Field{"breakaway", Conversion<std::remove_cvref_t<decltype(x.breakaway)>>::to(x.breakaway)}, Field{"asymptote_angles_deg", Conversion<std::remove_cvref_t<decltype(x.asymptote_angles_deg)>>::to(x.asymptote_angles_deg)}, Field{"asymptote_centroid", Conversion<std::remove_cvref_t<decltype(x.asymptote_centroid)>>::to(x.asymptote_centroid)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::SingularValues> {
+    static inline auto to(const nimblecas::lti::SingularValues& x) -> Value { return Value{Record{Field{"u", Conversion<std::remove_cvref_t<decltype(x.u)>>::to(x.u)}, Field{"v", Conversion<std::remove_cvref_t<decltype(x.v)>>::to(x.v)}, Field{"s", Conversion<std::remove_cvref_t<decltype(x.s)>>::to(x.s)}}}; }
 };
 template <>
 struct Conversion<nimblecas::lti::StepInfo> {
     static inline auto to(const nimblecas::lti::StepInfo& x) -> Value { return Value{Record{Field{"rise_time", Conversion<std::remove_cvref_t<decltype(x.rise_time)>>::to(x.rise_time)}, Field{"settling_time", Conversion<std::remove_cvref_t<decltype(x.settling_time)>>::to(x.settling_time)}, Field{"overshoot_percent", Conversion<std::remove_cvref_t<decltype(x.overshoot_percent)>>::to(x.overshoot_percent)}, Field{"peak", Conversion<std::remove_cvref_t<decltype(x.peak)>>::to(x.peak)}, Field{"peak_time", Conversion<std::remove_cvref_t<decltype(x.peak_time)>>::to(x.peak_time)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::TransferMatrix> {
+    static inline auto to(const nimblecas::lti::TransferMatrix& x) -> Value { return Value{Record{Field{"outputs", Conversion<std::remove_cvref_t<decltype(x.outputs)>>::to(x.outputs)}, Field{"inputs", Conversion<std::remove_cvref_t<decltype(x.inputs)>>::to(x.inputs)}, Field{"entries", Conversion<std::remove_cvref_t<decltype(x.entries)>>::to(x.entries)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::ZeroPoleGain> {
+    static constexpr std::string_view name = "a record of zeros, poles, gain, dt, delay";
+    static constexpr auto members = std::to_array<std::string_view>({"zeros", "poles", "gain", "dt", "delay"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("zeros", x.zeros, false); f("poles", x.poles, false); f("gain", x.gain, false); f("dt", x.dt, false); f("delay", x.delay, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::lti::ZeroPoleGain> { return read_struct<nimblecas::lti::ZeroPoleGain>(v); }
+    static inline auto to(const nimblecas::lti::ZeroPoleGain& x) -> Value { return Value{Record{Field{"zeros", Conversion<std::remove_cvref_t<decltype(x.zeros)>>::to(x.zeros)}, Field{"poles", Conversion<std::remove_cvref_t<decltype(x.poles)>>::to(x.poles)}, Field{"gain", Conversion<std::remove_cvref_t<decltype(x.gain)>>::to(x.gain)}, Field{"dt", Conversion<std::remove_cvref_t<decltype(x.dt)>>::to(x.dt)}, Field{"delay", Conversion<std::remove_cvref_t<decltype(x.delay)>>::to(x.delay)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas::lti {
@@ -38,11 +125,87 @@ static auto bind_linear_systems_0(nimblecas::Library& library) -> void {
     library.add("linear_systems", "zeros", [](const std::size_t& a0, const std::size_t& a1) { return zeros(a0, a1); });
     library.add("linear_systems", "identity", [](const std::size_t& a0) { return identity(a0); });
     library.add("linear_systems", "from_rows", [](const std::vector<std::vector<double>>& a0) { return from_rows(a0); });
+    library.add("linear_systems", "multiply", [](const RealMatrix& a0, const RealMatrix& a1) { return multiply(a0, a1); });
+    library.add("linear_systems", "add", [](const RealMatrix& a0, const RealMatrix& a1, const double& a2) { return add(a0, a1, a2); });
+    library.add("linear_systems", "add", [](const RealMatrix& a0, const RealMatrix& a1) { return add(a0, a1); });
+    library.add("linear_systems", "transpose", [](const RealMatrix& a0) { return transpose(a0); });
+    library.add("linear_systems", "solve", [](const RealMatrix& a0, const RealMatrix& a1) { return solve(a0, a1); });
+    library.add("linear_systems", "expm", [](const RealMatrix& a0) { return expm(a0); });
+    library.add("linear_systems", "eigenvalues", [](const RealMatrix& a0) { return eigenvalues(a0); });
+    library.add("linear_systems", "thin_svd", [](const RealMatrix& a0) { return thin_svd(a0); });
+    library.add("linear_systems", "rank_of", [](const RealMatrix& a0, const double& a1) { return rank_of(a0, a1); });
+    library.add("linear_systems", "rank_of", [](const RealMatrix& a0) { return rank_of(a0); });
+    library.add("linear_systems", "make_state_space", [](const RealMatrix& a0, const RealMatrix& a1, const RealMatrix& a2, const RealMatrix& a3, const double& a4) { return make_state_space(a0, a1, a2, a3, a4); });
+    library.add("linear_systems", "make_state_space", [](const RealMatrix& a0, const RealMatrix& a1, const RealMatrix& a2, const RealMatrix& a3) { return make_state_space(a0, a1, a2, a3); });
+    library.add("linear_systems", "make_transfer", [](const Poly& a0, const Poly& a1, const double& a2, const double& a3) { return make_transfer(a0, a1, a2, a3); });
+    library.add("linear_systems", "make_transfer", [](const Poly& a0, const Poly& a1, const double& a2) { return make_transfer(a0, a1, a2); });
+    library.add("linear_systems", "make_transfer", [](const Poly& a0, const Poly& a1) { return make_transfer(a0, a1); });
+    library.add("linear_systems", "to_state_space", [](const TransferFunction& a0) { return to_state_space(a0); });
+    library.add("linear_systems", "to_transfer", [](const StateSpace& a0) { return to_transfer(a0); });
+    library.add("linear_systems", "to_transfer", [](const ZeroPoleGain& a0) { return to_transfer(a0); });
+    library.add("linear_systems", "to_zpk", [](const TransferFunction& a0) { return to_zpk(a0); });
+    library.add("linear_systems", "series", [](const StateSpace& a0, const StateSpace& a1) { return series(a0, a1); });
+    library.add("linear_systems", "series", [](const TransferFunction& a0, const TransferFunction& a1) { return series(a0, a1); });
+    library.add("linear_systems", "parallel", [](const StateSpace& a0, const StateSpace& a1) { return parallel(a0, a1); });
+    library.add("linear_systems", "parallel", [](const TransferFunction& a0, const TransferFunction& a1) { return parallel(a0, a1); });
+    library.add("linear_systems", "feedback", [](const StateSpace& a0, const StateSpace& a1, const int& a2) { return feedback(a0, a1, a2); });
+    library.add("linear_systems", "feedback", [](const StateSpace& a0, const StateSpace& a1) { return feedback(a0, a1); });
+    library.add("linear_systems", "feedback", [](const TransferFunction& a0, const TransferFunction& a1, const int& a2) { return feedback(a0, a1, a2); });
+    library.add("linear_systems", "feedback", [](const TransferFunction& a0, const TransferFunction& a1) { return feedback(a0, a1); });
+    library.add("linear_systems", "pade", [](const double& a0, const std::size_t& a1) { return pade(a0, a1); });
+    library.add("linear_systems", "absorb_delays", [](const StateSpace& a0, const std::size_t& a1) { return absorb_delays(a0, a1); });
+    library.add("linear_systems", "absorb_delays", [](const StateSpace& a0) { return absorb_delays(a0); });
+    library.add("linear_systems", "controllability_matrix", [](const StateSpace& a0) { return controllability_matrix(a0); });
+    library.add("linear_systems", "observability_matrix", [](const StateSpace& a0) { return observability_matrix(a0); });
+    library.add("linear_systems", "controllability", [](const StateSpace& a0, const double& a1) { return controllability(a0, a1); });
+    library.add("linear_systems", "controllability", [](const StateSpace& a0) { return controllability(a0); });
+    library.add("linear_systems", "observability", [](const StateSpace& a0, const double& a1) { return observability(a0, a1); });
+    library.add("linear_systems", "observability", [](const StateSpace& a0) { return observability(a0); });
+    library.add("linear_systems", "kalman_decomposition", [](const StateSpace& a0, const double& a1) { return kalman_decomposition(a0, a1); });
+    library.add("linear_systems", "kalman_decomposition", [](const StateSpace& a0) { return kalman_decomposition(a0); });
+    library.add("linear_systems", "minimal_realization", [](const StateSpace& a0, const double& a1) { return minimal_realization(a0, a1); });
+    library.add("linear_systems", "minimal_realization", [](const StateSpace& a0) { return minimal_realization(a0); });
+    library.add("linear_systems", "balance", [](const StateSpace& a0) { return balance(a0); });
+    library.add("linear_systems", "poles", [](const StateSpace& a0) { return poles(a0); });
+    library.add("linear_systems", "poles", [](const TransferFunction& a0) { return poles(a0); });
+    library.add("linear_systems", "zeros", [](const TransferFunction& a0) { return zeros(a0); });
+    library.add("linear_systems", "zeros", [](const StateSpace& a0, const double& a1) { return zeros(a0, a1); });
+    library.add("linear_systems", "zeros", [](const StateSpace& a0) { return zeros(a0); });
+    library.add("linear_systems", "evaluate", [](const TransferFunction& a0, const Complex& a1) { return evaluate(a0, a1); });
+    library.add("linear_systems", "frequency_response", [](const StateSpace& a0, const double& a1) { return frequency_response(a0, a1); });
+    library.add("linear_systems", "bode", [](const TransferFunction& a0, const std::span<const double>& a1) { return bode(a0, a1); });
+    library.add("linear_systems", "nichols", [](const TransferFunction& a0, const std::span<const double>& a1) { return nichols(a0, a1); });
+    library.add("linear_systems", "nyquist", [](const TransferFunction& a0) { return nyquist(a0); });
+    library.add("linear_systems", "margins", [](const TransferFunction& a0) { return margins(a0); });
+    library.add("linear_systems", "root_locus", [](const TransferFunction& a0, const std::span<const double>& a1) { return root_locus(a0, a1); });
+    library.add("linear_systems", "step_response", [](const StateSpace& a0, const std::span<const double>& a1) { return step_response(a0, a1); });
+    library.add("linear_systems", "impulse_response", [](const StateSpace& a0, const std::span<const double>& a1) { return impulse_response(a0, a1); });
+    library.add("linear_systems", "ramp_response", [](const StateSpace& a0, const std::span<const double>& a1) { return ramp_response(a0, a1); });
+    library.add("linear_systems", "simulate", [](const StateSpace& a0, const RealMatrix& a1, const double& a2, const std::span<const double>& a3, const Hold& a4) { return simulate(a0, a1, a2, a3, a4); });
+    library.add("linear_systems", "simulate", [](const StateSpace& a0, const RealMatrix& a1, const double& a2, const std::span<const double>& a3) { return simulate(a0, a1, a2, a3); });
+    library.add("linear_systems", "simulate", [](const StateSpace& a0, const RealMatrix& a1, const double& a2) { return simulate(a0, a1, a2); });
     library.add("linear_systems", "step_info", [](const std::span<const double>& a0, const std::span<const double>& a1, const double& a2) { return step_info(a0, a1, a2); });
-    library.add("linear_systems", "root_distribution", [](const BigRationalPoly& a0) { return root_distribution(a0); });
-    library.add("linear_systems", "unit_circle_distribution", [](const BigRationalPoly& a0) { return unit_circle_distribution(a0); });
-    library.add("linear_systems", "routh_table", [](const std::span<const Expr>& a0) { return routh_table(a0); });
-    library.add("linear_systems", "jury_table", [](const std::span<const Expr>& a0) { return jury_table(a0); });
+    library.add("linear_systems", "dc_gain", [](const StateSpace& a0) { return dc_gain(a0); });
+    library.add("linear_systems", "sylvester", [](const RealMatrix& a0, const RealMatrix& a1, const RealMatrix& a2) { return sylvester(a0, a1, a2); });
+    library.add("linear_systems", "lyapunov", [](const RealMatrix& a0, const RealMatrix& a1) { return lyapunov(a0, a1); });
+    library.add("linear_systems", "discrete_lyapunov", [](const RealMatrix& a0, const RealMatrix& a1) { return discrete_lyapunov(a0, a1); });
+    library.add("linear_systems", "gramians", [](const StateSpace& a0) { return gramians(a0); });
+    library.add("linear_systems", "hankel_singular_values", [](const StateSpace& a0) { return hankel_singular_values(a0); });
+    library.add("linear_systems", "h2_norm", [](const StateSpace& a0) { return h2_norm(a0); });
+    library.add("linear_systems", "hinf_norm", [](const StateSpace& a0, const double& a1) { return hinf_norm(a0, a1); });
+    library.add("linear_systems", "hinf_norm", [](const StateSpace& a0) { return hinf_norm(a0); });
+    library.add("linear_systems", "c2d", [](const StateSpace& a0, const double& a1, const Discretization& a2, const double& a3) { return c2d(a0, a1, a2, a3); });
+    library.add("linear_systems", "c2d", [](const StateSpace& a0, const double& a1, const Discretization& a2) { return c2d(a0, a1, a2); });
+    library.add("linear_systems", "c2d", [](const TransferFunction& a0, const double& a1, const Discretization& a2, const double& a3) { return c2d(a0, a1, a2, a3); });
+    library.add("linear_systems", "c2d", [](const TransferFunction& a0, const double& a1, const Discretization& a2) { return c2d(a0, a1, a2); });
+    library.add("linear_systems", "d2c", [](const StateSpace& a0, const double& a1) { return d2c(a0, a1); });
+    library.add("linear_systems", "d2c", [](const StateSpace& a0) { return d2c(a0); });
+    library.add("linear_systems", "balanced_truncation", [](const StateSpace& a0, const std::size_t& a1) { return balanced_truncation(a0, a1); });
+    library.add("linear_systems", "singular_perturbation", [](const StateSpace& a0, const std::size_t& a1) { return singular_perturbation(a0, a1); });
+    library.add("linear_systems", "hankel_reduction", [](const StateSpace& a0, const std::size_t& a1) { return hankel_reduction(a0, a1); });
+    library.add("linear_systems", "moments", [](const StateSpace& a0, const std::size_t& a1) { return moments(a0, a1); });
+    library.add("linear_systems", "moment_matching", [](const StateSpace& a0, const std::size_t& a1) { return moment_matching(a0, a1); });
+    library.add("linear_systems", "mobius_coefficients", [](const std::size_t& a0, const std::size_t& a1) { return mobius_coefficients(a0, a1); });
 }
 }  // namespace nimblecas::lti
 namespace nimblecas {

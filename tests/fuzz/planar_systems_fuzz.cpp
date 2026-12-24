@@ -8,7 +8,6 @@ import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.mvpoly;
 import nimblecas.odesolve;
-import nimblecas.floquet;
 import nimblecas.fuzz;
 import nimblecas.planar_systems;
 

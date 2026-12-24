@@ -11,8 +11,9 @@ import nimblecas.bigrational;
 import nimblecas.cmatrix;
 import nimblecas.complex;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
-import nimblecas.ratpoly;
+import nimblecas.fuzz_exact.matrix;
+import nimblecas.fuzz_exact.rational;
+import nimblecas.ratpoly.rational;
 
 using namespace nimblecas;
 

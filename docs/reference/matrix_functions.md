@@ -14,6 +14,10 @@ Baker-Campbell-Hausdorff formula.
 import nimblecas.matrix_functions;
 ```
 
+`form_to_expr`, `primary_matrix_function` and `SymbolicDerivatives` are in the small interface `nimblecas.matrix_functions.symbolic`.
+`bch_series`, `bch_matrices` and `LieTerm` are in the small interface `nimblecas.matrix_functions.lie`, so that only their users depend
+on [`nimblecas.bigrational`](bigrational.md).
+
 Depends on [`matrix`](matrix.md), [`ratpoly`](ratpoly.md), [`eigen`](eigen.md), [`symbolic`](symbolic.md)
 and the big-number modules. Exact series and Pade exponentials over the rationals are in
 [`matexp`](matexp.md). Jordan forms are in [`jordan`](jordan.md).
@@ -62,6 +66,7 @@ and the big-number modules. Exact series and Pade exponentials over the rational
 | Function | Result |
 | :--- | :--- |
 | `spectral_decomposition(a)` | The `SpectralComponent`s of the square rational matrix `a`. The projectors sum to the identity. |
+| `nilpotent_powers(c)` | `N^j P / j!` for each `j` below the index of the component `c`: the matrices that belong to the derivatives of a function there. |
 | `exponential_form(a)` | The `ExponentialForm` of exp(tA). |
 | `affine_solution_form(a, b, x0)` | The solution of x' = A x + b with x(0) = x0, for constant `b` and `x0`. |
 | `derivative_form(f)` | The exact derivative with respect to t. |

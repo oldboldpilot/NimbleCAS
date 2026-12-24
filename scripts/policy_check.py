@@ -62,6 +62,15 @@ RULES = {
         r"\bviews::(?:as_const|cartesian_product|chunk|slide)\b|\bstd::(?:generator|move_only_function|stacktrace)\b"
         r"|\bstd::(?:cyl_\w+|sph_\w+|assoc_\w+|legendre|laguerre|expint|riemann_zeta|ellint_\w+|comp_ellint_\w+)\b",
     ),
+    # What Linux takes and another platform does not: _BitInt above 128 bits (clang on arm64), long double (64 bits with
+    # Microsoft's library and on the Mac), an optional of a 128 bit integer (clang on Windows), headers of one system.
+    "not-portable": (
+        "50",
+        r"\b_BitInt\s*\(\s*(?:12[9]|1[3-9]\d|[2-9]\d\d|\d{4,})\s*\)|\blong\s+double\b|\boptional<\s*(?:unsigned\s+)?__int128"
+        r"|#\s*include\s*<(?:unistd|sys/\w+|windows|dlfcn|pthread)\.h>",
+    ),
+    # These in an interface crash clang on Windows in every file that imports it.
+    "interface-crash": ("50", r"\bviews::(?:zip|zip_transform|adjacent|adjacent_transform|pairwise)\b"),
     # Reading the error of a result that holds a value is undefined; `r == std::unexpected(e)` asks
     # the same and is false then.
     "error-comparison": ("32", r"\.error\(\)\s*==\s*(?:nimblecas::)?MathError::"),
@@ -104,7 +113,7 @@ ACCESSORS = {
     "src/odesolve/geometric.cpp": ("TableauEntry", r"tableau\.\w+\.at\([^()]+\)", 4),
     "src/oscillatory/oscillatory.cpp": ("Panel", r"p", 1),
     "src/parabolic_cylinder_w/parabolic_cylinder_w.cpp": ("WideBall", r"v|quotient", 2),
-    "src/pricing/pricing.cppm": ("Portfolio, which makes a result", r"book", 1),
+    "src/pricing/plots.cpp": ("Portfolio, which makes a result", r"book", 1),
     "src/q_functions/q_functions.cpp": ("Total, which makes a result", r"total", 7),
     "src/risch/risch.cpp": ("AlgebraicNumber, the residue as a polynomial in the generator", r"c", 2),
     "src/riemann_theta/riemann_theta.cpp": ("Sum", r"sum", 1),
@@ -272,6 +281,8 @@ def count_all():
     for name, path in sources():
         for rule in RULES:
             if rule == "error-comparison" and not name.startswith("tests/"):
+                continue
+            if rule == "interface-crash" and not name.endswith(".cppm"):
                 continue
             if found := len(found_in(name, path, rule)):
                 counts[rule, name] = found

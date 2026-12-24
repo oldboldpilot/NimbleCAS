@@ -5,8 +5,8 @@ import std;
 import nimblecas.core;
 import nimblecas.fractional;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
-import nimblecas.ratpoly;
+import nimblecas.fuzz_exact.rational;
+import nimblecas.ratpoly.rational;
 
 using namespace nimblecas;
 

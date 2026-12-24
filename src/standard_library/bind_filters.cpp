@@ -4,15 +4,9 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
+import nimblecas.ratpoly.rational;
 import nimblecas.library;
+import nimblecas.library.rational;
 import nimblecas.filters;
 
 namespace nimblecas {

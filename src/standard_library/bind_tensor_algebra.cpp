@@ -4,18 +4,38 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
 import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor.metric;
+import nimblecas.tensor_algebra.zero;
+import nimblecas.tensor_arguments;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::DeterminantSign> {
+    static constexpr std::string_view name = "one of positive, negative, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::DeterminantSign>>({{"positive", nimblecas::DeterminantSign::positive}, {"negative", nimblecas::DeterminantSign::negative}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::DeterminantSign> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::DeterminantSign x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::Metric> {
+    static constexpr std::string_view name = "a record of coords, g";
+    static constexpr auto members = std::to_array<std::string_view>({"coords", "g"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("coords", x.coords, false); f("g", x.g, true); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::Metric> { return read_struct<nimblecas::Metric>(v); }
+    static inline auto to(const nimblecas::Metric& x) -> Value { return Value{Record{Field{"coords", Conversion<std::remove_cvref_t<decltype(x.coords)>>::to(x.coords)}, Field{"g", Conversion<std::remove_cvref_t<decltype(x.g)>>::to(x.g)}}}; }
+};
+template <>
+struct Conversion<nimblecas::Position> {
+    static constexpr std::string_view name = "one of up, down, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::Position>>({{"up", nimblecas::Position::up}, {"down", nimblecas::Position::down}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::Position> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::Position x) -> Value { return enumerator_to(x, table); }
+};
 template <>
 struct Conversion<nimblecas::Proof> {
     static constexpr std::string_view name = "one of yes, no, undecided, as text";
@@ -26,10 +46,29 @@ struct Conversion<nimblecas::Proof> {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_tensor_algebra_0(nimblecas::Library& library) -> void {
-    library.add("tensor_algebra", "to_string_view", [](const Proof& a0) { return to_string_view(a0); });
-    library.add("tensor_algebra", "tidy", [](const Expr& a0) { return tidy(a0); });
-    library.add("tensor_algebra", "prove_zero", [](const Expr& a0) { return prove_zero(a0); });
-    library.add("tensor_algebra", "prove_all_zero", [](const std::span<const Expr>& a0) { return prove_all_zero(a0); });
+    library.add("tensor_algebra", "add", [](const Tensor& a0, const Tensor& a1) { return add(a0, a1); });
+    library.add("tensor_algebra", "subtract", [](const Tensor& a0, const Tensor& a1) { return subtract(a0, a1); });
+    library.add("tensor_algebra", "scale", [](const Tensor& a0, const Expr& a1) { return scale(a0, a1); });
+    library.add("tensor_algebra", "outer", [](const Tensor& a0, const Tensor& a1) { return outer(a0, a1); });
+    library.add("tensor_algebra", "contract", [](const Tensor& a0, const std::size_t& a1, const std::size_t& a2) { return contract(a0, a1, a2); });
+    library.add("tensor_algebra", "raise_index", [](const Tensor& a0, const Metric& a1, const std::size_t& a2) { return raise_index(a0, a1, a2); });
+    library.add("tensor_algebra", "lower_index", [](const Tensor& a0, const Metric& a1, const std::size_t& a2) { return lower_index(a0, a1, a2); });
+    library.add("tensor_algebra", "symmetrize", [](const Tensor& a0, const std::span<const std::size_t>& a1) { return symmetrize(a0, a1); });
+    library.add("tensor_algebra", "antisymmetrize", [](const Tensor& a0, const std::span<const std::size_t>& a1) { return antisymmetrize(a0, a1); });
+    library.add("tensor_algebra", "metric_tensor", [](const Metric& a0) { return metric_tensor(a0); });
+    library.add("tensor_algebra", "inverse_metric_tensor", [](const Metric& a0) { return inverse_metric_tensor(a0); });
+    library.add("tensor_algebra", "kronecker_delta", [](const std::vector<std::string>& a0) { return kronecker_delta(a0); });
+    library.add("tensor_algebra", "levi_civita_symbol", [](const std::vector<std::string>& a0, const Position& a1) { return levi_civita_symbol(a0, a1); });
+    library.add("tensor_algebra", "levi_civita_tensor", [](const Metric& a0, const Position& a1, const DeterminantSign& a2) { return levi_civita_tensor(a0, a1, a2); });
+    library.add("tensor_algebra", "christoffel_symbols", [](const Metric& a0) { return christoffel_symbols(a0); });
+    library.add("tensor_algebra", "riemann_curvature", [](const Metric& a0) { return riemann_curvature(a0); });
+    library.add("tensor_algebra", "ricci_curvature", [](const Metric& a0) { return ricci_curvature(a0); });
+    library.add("tensor_algebra", "weyl_tensor", [](const Metric& a0) { return weyl_tensor(a0); });
+    library.add("tensor_algebra", "kretschmann_scalar", [](const Metric& a0) { return kretschmann_scalar(a0); });
+    library.add("tensor_algebra", "covariant_derivative", [](const Tensor& a0, const Metric& a1) { return covariant_derivative(a0, a1); });
+    library.add("tensor_algebra", "lie_derivative", [](const Tensor& a0, const std::span<const Expr>& a1) { return lie_derivative(a0, a1); });
+    library.add("tensor_algebra", "killing_residual", [](const Metric& a0, const std::span<const Expr>& a1) { return killing_residual(a0, a1); });
+    library.add("tensor_algebra", "is_killing_field", [](const Metric& a0, const std::span<const Expr>& a1) { return is_killing_field(a0, a1); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

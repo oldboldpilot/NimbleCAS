@@ -15,7 +15,7 @@ import nimblecas.bigfactor;
 import nimblecas.integers;
 import nimblecas.diophantine;
 import nimblecas.finite_field;
-import nimblecas.roots;
+import nimblecas.roots.real_roots;
 
 namespace nimblecas::nf {
 namespace {

@@ -10,7 +10,6 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
-import nimblecas.bigmatrix;
 import nimblecas.mvpoly;
 import nimblecas.groebner;
 import nimblecas.testing;

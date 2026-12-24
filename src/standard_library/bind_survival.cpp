@@ -4,18 +4,23 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
+import nimblecas.dense_matrix;
 import nimblecas.library;
+import nimblecas.library.dense_matrix;
 import nimblecas.survival;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::CoxFit> {
+    static inline auto to(const nimblecas::CoxFit& x) -> Value { return Value{Record{Field{"coefficients", Conversion<std::remove_cvref_t<decltype(x.coefficients)>>::to(x.coefficients)}, Field{"standard_errors", Conversion<std::remove_cvref_t<decltype(x.standard_errors)>>::to(x.standard_errors)}, Field{"p_values", Conversion<std::remove_cvref_t<decltype(x.p_values)>>::to(x.p_values)}, Field{"log_likelihood", Conversion<std::remove_cvref_t<decltype(x.log_likelihood)>>::to(x.log_likelihood)}, Field{"null_log_likelihood", Conversion<std::remove_cvref_t<decltype(x.null_log_likelihood)>>::to(x.null_log_likelihood)}, Field{"likelihood_ratio", Conversion<std::remove_cvref_t<decltype(x.likelihood_ratio)>>::to(x.likelihood_ratio)}, Field{"iterations", Conversion<std::remove_cvref_t<decltype(x.iterations)>>::to(x.iterations)}, Field{"event_times", Conversion<std::remove_cvref_t<decltype(x.event_times)>>::to(x.event_times)}, Field{"baseline_hazard", Conversion<std::remove_cvref_t<decltype(x.baseline_hazard)>>::to(x.baseline_hazard)}}}; }
+};
+template <>
+struct Conversion<nimblecas::CoxTies> {
+    static constexpr std::string_view name = "one of breslow, efron, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::CoxTies>>({{"breslow", nimblecas::CoxTies::breslow}, {"efron", nimblecas::CoxTies::efron}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::CoxTies> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::CoxTies x) -> Value { return enumerator_to(x, table); }
+};
 template <>
 struct Conversion<nimblecas::ExponentialSurvivalFit> {
     static inline auto to(const nimblecas::ExponentialSurvivalFit& x) -> Value { return Value{Record{Field{"rate", Conversion<std::remove_cvref_t<decltype(x.rate)>>::to(x.rate)}, Field{"standard_error", Conversion<std::remove_cvref_t<decltype(x.standard_error)>>::to(x.standard_error)}, Field{"log_likelihood", Conversion<std::remove_cvref_t<decltype(x.log_likelihood)>>::to(x.log_likelihood)}}}; }
@@ -44,6 +49,10 @@ static auto bind_survival_0(nimblecas::Library& library) -> void {
     library.add("survival", "nelson_aalen", [](const std::span<const double>& a0, const std::span<const int>& a1, const double& a2) { return nelson_aalen(a0, a1, a2); });
     library.add("survival", "nelson_aalen", [](const std::span<const double>& a0, const std::span<const int>& a1) { return nelson_aalen(a0, a1); });
     library.add("survival", "log_rank", [](const std::span<const double>& a0, const std::span<const int>& a1, const std::span<const std::size_t>& a2) { return log_rank(a0, a1, a2); });
+    library.add("survival", "fit_cox", [](const std::span<const double>& a0, const std::span<const int>& a1, const RealMatrix& a2, const CoxTies& a3) { return fit_cox(a0, a1, a2, a3); });
+    library.add("survival", "fit_cox", [](const std::span<const double>& a0, const std::span<const int>& a1, const RealMatrix& a2) { return fit_cox(a0, a1, a2); });
+    library.add("survival", "cox_log_likelihood", [](const std::span<const double>& a0, const std::span<const int>& a1, const RealMatrix& a2, const std::span<const double>& a3, const CoxTies& a4) { return cox_log_likelihood(a0, a1, a2, a3, a4); });
+    library.add("survival", "cox_log_likelihood", [](const std::span<const double>& a0, const std::span<const int>& a1, const RealMatrix& a2, const std::span<const double>& a3) { return cox_log_likelihood(a0, a1, a2, a3); });
     library.add("survival", "fit_exponential_survival", [](const std::span<const double>& a0, const std::span<const int>& a1) { return fit_exponential_survival(a0, a1); });
     library.add("survival", "fit_weibull", [](const std::span<const double>& a0, const std::span<const int>& a1) { return fit_weibull(a0, a1); });
 }

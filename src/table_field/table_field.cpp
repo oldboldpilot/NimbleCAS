@@ -5,7 +5,6 @@ module nimblecas.table_field;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.finite_field;
 
 namespace nimblecas::gf {

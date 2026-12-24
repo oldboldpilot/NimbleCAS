@@ -18,7 +18,10 @@ is a plain vector compare.
 import nimblecas.ratpoly;
 ```
 
-Depends on [`core`](core.md) and [`polynomial`](polynomial.md).
+`Rational` is in the small interface `nimblecas.ratpoly.rational`, which this module exports again. Import that one where no
+polynomial is needed: 224 of 387 sources need only the number.
+
+Depends on [`core`](core.md).
 
 ## The overflow contract
 
@@ -82,7 +85,7 @@ A dense univariate polynomial over `Rational`. `coeffs[i]` is the coefficient of
 | :--- | :--- | :--- |
 | default | `RationalPoly()` | The zero polynomial. |
 | `from_coeffs` | `static auto from_coeffs(std::vector<Rational> coeffs) -> RationalPoly` | `coeffs[i]` = coeff of `x^i`; trailing zero `Rational`s trimmed. |
-| `from_polynomial` | `static auto from_polynomial(const Polynomial& p) -> RationalPoly` | Lift an integer polynomial into `Q[x]` (each coefficient over denominator 1). |
+| `from_integers` | `static auto from_integers(std::span<const std::int64_t> coeffs) -> RationalPoly` | The polynomial with these integer coefficients, the constant first. For a `Polynomial p` of `Z[x]`: `from_integers(p.coefficients())`. |
 | `constant` | `static auto constant(const Rational& c) -> RationalPoly` | Degree-0 polynomial `c` (zero polynomial if `c == 0`). |
 | `monomial` | `static auto monomial(const Rational& coeff, std::size_t degree) -> RationalPoly` | `coeff · x^degree` (zero polynomial if `coeff == 0`). |
 
@@ -117,7 +120,7 @@ Each returns `MathError::overflow` if any coefficient computation wraps `int64`.
 | `divide` | `auto divide(const RationalPoly& divisor) const -> Result<RationalDivMod>` | Euclidean division: `(quotient, remainder)` with `*this == quotient · divisor + remainder` and `deg(remainder) < deg(divisor)`. Over the field this is always exact; fails `division_by_zero` on a zero divisor, or `overflow`. |
 | `gcd` | `auto gcd(const RationalPoly& o) const -> Result<RationalPoly>` | Monic greatest common divisor via the Euclidean algorithm (`gcd(0, 0) == 0`). |
 | `derivative` | `auto derivative() const -> Result<RationalPoly>` | Formal derivative `d/dx`. |
-| `to_polynomial` | `auto to_polynomial() const -> Result<Polynomial>` | Convert back to an integer polynomial when every coefficient is integral; fails `domain_error` otherwise. |
+| `to_integers` | `auto to_integers() const -> Result<std::vector<std::int64_t>>` | The coefficients when all are integers, the constant first, for a `Polynomial`; fails `domain_error` otherwise. |
 
 The result of `divide` is the free struct:
 
@@ -135,9 +138,9 @@ import nimblecas.ratpoly;
 using namespace nimblecas;
 
 // p = x^2 - 1  (lifted from Z[x])
-const RationalPoly p = RationalPoly::from_polynomial(Polynomial{{-1, 0, 1}});
+const RationalPoly p = RationalPoly::from_integers(std::array<std::int64_t, 3>{-1, 0, 1});
 // q = 2x - 2
-const RationalPoly q = RationalPoly::from_polynomial(Polynomial{{-2, 2}});
+const RationalPoly q = RationalPoly::from_integers(std::array<std::int64_t, 2>{-2, 2});
 
 auto dm = p.divide(q);          // quotient = (1/2)*x + (1/2), remainder = 0
 auto g  = p.gcd(q);             // monic: x - 1

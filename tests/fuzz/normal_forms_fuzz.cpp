@@ -6,14 +6,14 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.normal_forms;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.matrix;
 
 using namespace nimblecas;
 

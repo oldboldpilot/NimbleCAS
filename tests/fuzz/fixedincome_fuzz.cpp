@@ -7,9 +7,9 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.finance;
+import nimblecas.finance.date;
 import nimblecas.fixedincome;
 import nimblecas.fuzz;
 

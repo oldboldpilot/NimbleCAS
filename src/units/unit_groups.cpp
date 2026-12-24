@@ -9,7 +9,7 @@ import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.rational_null_space;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 namespace nimblecas::units {
 namespace {

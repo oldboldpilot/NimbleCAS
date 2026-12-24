@@ -4,36 +4,88 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.plane_geometry;
 import nimblecas.root_sums;
+import nimblecas.root_arguments;
 
 namespace nimblecas {
-template <>
-struct Conversion<nimblecas::RootSum> {
-    static inline auto to(const nimblecas::RootSum& x) -> Value { return Value{x.to_string()}; }
-};
 template <>
 struct Conversion<nimblecas::geometry::PlaneAngle> {
     static inline auto to(const nimblecas::geometry::PlaneAngle& x) -> Value { return Value{Record{Field{"cosine", Conversion<std::remove_cvref_t<decltype(x.cosine)>>::to(x.cosine)}, Field{"sine", Conversion<std::remove_cvref_t<decltype(x.sine)>>::to(x.sine)}}}; }
 };
 template <>
 struct Conversion<nimblecas::geometry::PlanePoint> {
+    static constexpr std::string_view name = "a record of x, y";
+    static constexpr auto members = std::to_array<std::string_view>({"x", "y"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("x", x.x, true); f("y", x.y, true); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::geometry::PlanePoint> { return read_struct<nimblecas::geometry::PlanePoint>(v); }
     static inline auto to(const nimblecas::geometry::PlanePoint& x) -> Value { return Value{Record{Field{"x", Conversion<std::remove_cvref_t<decltype(x.x)>>::to(x.x)}, Field{"y", Conversion<std::remove_cvref_t<decltype(x.y)>>::to(x.y)}}}; }
+};
+template <>
+struct Conversion<nimblecas::geometry::PlaneCircle> {
+    static constexpr std::string_view name = "a record of centre, squared_radius";
+    static constexpr auto members = std::to_array<std::string_view>({"centre", "squared_radius"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("centre", x.centre, false); f("squared_radius", x.squared_radius, true); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::geometry::PlaneCircle> { return read_struct<nimblecas::geometry::PlaneCircle>(v); }
+    static inline auto to(const nimblecas::geometry::PlaneCircle& x) -> Value { return Value{Record{Field{"centre", Conversion<std::remove_cvref_t<decltype(x.centre)>>::to(x.centre)}, Field{"squared_radius", Conversion<std::remove_cvref_t<decltype(x.squared_radius)>>::to(x.squared_radius)}}}; }
+};
+template <>
+struct Conversion<nimblecas::geometry::PlaneLine> {
+    static constexpr std::string_view name = "a record of a, b, c";
+    static constexpr auto members = std::to_array<std::string_view>({"a", "b", "c"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("a", x.a, true); f("b", x.b, true); f("c", x.c, true); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::geometry::PlaneLine> { return read_struct<nimblecas::geometry::PlaneLine>(v); }
+    static inline auto to(const nimblecas::geometry::PlaneLine& x) -> Value { return Value{Record{Field{"a", Conversion<std::remove_cvref_t<decltype(x.a)>>::to(x.a)}, Field{"b", Conversion<std::remove_cvref_t<decltype(x.b)>>::to(x.b)}, Field{"c", Conversion<std::remove_cvref_t<decltype(x.c)>>::to(x.c)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas::geometry {
 static auto bind_plane_geometry_0(nimblecas::Library& library) -> void {
     library.add("plane_geometry", "plane_point", [](const BigRational& a0, const BigRational& a1) { return plane_point(a0, a1); });
+    library.add("plane_geometry", "midpoint", [](const PlanePoint& a0, const PlanePoint& a1) { return midpoint(a0, a1); });
+    library.add("plane_geometry", "point_between", [](const PlanePoint& a0, const PlanePoint& a1, const RootSum& a2) { return point_between(a0, a1, a2); });
+    library.add("plane_geometry", "squared_distance", [](const PlanePoint& a0, const PlanePoint& a1) { return squared_distance(a0, a1); });
+    library.add("plane_geometry", "distance_between", [](const PlanePoint& a0, const PlanePoint& a1) { return distance_between(a0, a1); });
+    library.add("plane_geometry", "turn_of", [](const PlanePoint& a0, const PlanePoint& a1, const PlanePoint& a2) { return turn_of(a0, a1, a2); });
+    library.add("plane_geometry", "on_one_line", [](const std::span<const PlanePoint>& a0) { return on_one_line(a0); });
+    library.add("plane_geometry", "on_one_circle", [](const std::span<const PlanePoint>& a0) { return on_one_circle(a0); });
+    library.add("plane_geometry", "nearest_on_segment", [](const PlanePoint& a0, const PlanePoint& a1, const PlanePoint& a2) { return nearest_on_segment(a0, a1, a2); });
+    library.add("plane_geometry", "common_segment", [](const PlanePoint& a0, const PlanePoint& a1, const PlanePoint& a2, const PlanePoint& a3) { return common_segment(a0, a1, a2, a3); });
+    library.add("plane_geometry", "line_through", [](const PlanePoint& a0, const PlanePoint& a1) { return line_through(a0, a1); });
+    library.add("plane_geometry", "parallel_through", [](const PlaneLine& a0, const PlanePoint& a1) { return parallel_through(a0, a1); });
+    library.add("plane_geometry", "perpendicular_through", [](const PlaneLine& a0, const PlanePoint& a1) { return perpendicular_through(a0, a1); });
+    library.add("plane_geometry", "perpendicular_bisector", [](const PlanePoint& a0, const PlanePoint& a1) { return perpendicular_bisector(a0, a1); });
+    library.add("plane_geometry", "angle_bisectors", [](const PlaneLine& a0, const PlaneLine& a1) { return angle_bisectors(a0, a1); });
+    library.add("plane_geometry", "bisector_at", [](const PlanePoint& a0, const PlanePoint& a1, const PlanePoint& a2) { return bisector_at(a0, a1, a2); });
+    library.add("plane_geometry", "same_line", [](const PlaneLine& a0, const PlaneLine& a1) { return same_line(a0, a1); });
+    library.add("plane_geometry", "parallel_lines", [](const PlaneLine& a0, const PlaneLine& a1) { return parallel_lines(a0, a1); });
+    library.add("plane_geometry", "perpendicular_lines", [](const PlaneLine& a0, const PlaneLine& a1) { return perpendicular_lines(a0, a1); });
+    library.add("plane_geometry", "common_point", [](const PlaneLine& a0, const PlaneLine& a1) { return common_point(a0, a1); });
+    library.add("plane_geometry", "concurrent_lines", [](const std::span<const PlaneLine>& a0) { return concurrent_lines(a0); });
+    library.add("plane_geometry", "side_of_line", [](const PlaneLine& a0, const PlanePoint& a1) { return side_of_line(a0, a1); });
+    library.add("plane_geometry", "foot_on_line", [](const PlaneLine& a0, const PlanePoint& a1) { return foot_on_line(a0, a1); });
+    library.add("plane_geometry", "mirror_in_line", [](const PlaneLine& a0, const PlanePoint& a1) { return mirror_in_line(a0, a1); });
+    library.add("plane_geometry", "squared_distance_to_line", [](const PlaneLine& a0, const PlanePoint& a1) { return squared_distance_to_line(a0, a1); });
+    library.add("plane_geometry", "circle_through", [](const PlanePoint& a0, const PlanePoint& a1, const PlanePoint& a2) { return circle_through(a0, a1, a2); });
+    library.add("plane_geometry", "circle_on_diameter", [](const PlanePoint& a0, const PlanePoint& a1) { return circle_on_diameter(a0, a1); });
+    library.add("plane_geometry", "power_of_point", [](const PlaneCircle& a0, const PlanePoint& a1) { return power_of_point(a0, a1); });
+    library.add("plane_geometry", "line_meets_circle", [](const PlaneLine& a0, const PlaneCircle& a1) { return line_meets_circle(a0, a1); });
+    library.add("plane_geometry", "circle_meets_circle", [](const PlaneCircle& a0, const PlaneCircle& a1) { return circle_meets_circle(a0, a1); });
+    library.add("plane_geometry", "tangents_from", [](const PlaneCircle& a0, const PlanePoint& a1) { return tangents_from(a0, a1); });
+    library.add("plane_geometry", "common_tangents", [](const PlaneCircle& a0, const PlaneCircle& a1) { return common_tangents(a0, a1); });
+    library.add("plane_geometry", "polar_of", [](const PlaneCircle& a0, const PlanePoint& a1) { return polar_of(a0, a1); });
+    library.add("plane_geometry", "pole_of", [](const PlaneCircle& a0, const PlaneLine& a1) { return pole_of(a0, a1); });
+    library.add("plane_geometry", "radical_axis", [](const PlaneCircle& a0, const PlaneCircle& a1) { return radical_axis(a0, a1); });
+    library.add("plane_geometry", "invert_in_circle", [](const PlaneCircle& a0, const PlanePoint& a1) { return invert_in_circle(a0, a1); });
     library.add("plane_geometry", "angle_of_steps", [](const std::int64_t& a0) { return angle_of_steps(a0); });
+    library.add("plane_geometry", "angle_of_cosine", [](const RootSum& a0) { return angle_of_cosine(a0); });
+    library.add("plane_geometry", "angle_at", [](const PlanePoint& a0, const PlanePoint& a1, const PlanePoint& a2) { return angle_at(a0, a1, a2); });
+    library.add("plane_geometry", "arccos_over_pi", [](const RootSum& a0) { return arccos_over_pi(a0); });
 }
 }  // namespace nimblecas::geometry
 namespace nimblecas {

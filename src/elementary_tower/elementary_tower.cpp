@@ -17,7 +17,7 @@ import nimblecas.integers;
 import nimblecas.diophantine;
 import nimblecas.rational_null_space;
 import nimblecas.root_sums;
-import nimblecas.roots;
+import nimblecas.roots.real_roots;
 import nimblecas.big_ball;
 import nimblecas.ball_evaluation;
 

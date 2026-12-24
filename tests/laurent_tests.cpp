@@ -7,7 +7,6 @@ import std;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.ratpoly;
-import nimblecas.powerseries;
 import nimblecas.laurent;
 import nimblecas.testing;
 

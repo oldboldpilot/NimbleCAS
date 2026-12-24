@@ -10,6 +10,7 @@ import nimblecas.core;
 import nimblecas.fuzz;
 import nimblecas.fuzz_graphs;
 import nimblecas.graph;
+import nimblecas.graph.spanning_trees;
 import nimblecas.graph_algorithms;
 import nimblecas.graph_operations;
 

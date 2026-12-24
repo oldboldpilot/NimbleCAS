@@ -47,8 +47,7 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.nlsolve;
-import nimblecas.ratpoly;
-import nimblecas.powerseries;
+import nimblecas.ratpoly.rational;
 import nimblecas.dae;
 
 export namespace nimblecas::daenl {
