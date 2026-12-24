@@ -67,9 +67,10 @@ constexpr std::uint64_t kMaxPaths = 1'000'000'000;
     return true;
 }
 
-}  // namespace
-
-auto crr_binomial(const OptionSpec& spec, int steps, Exercise exercise) -> Result<double> {
+// The lattice of crr_binomial. `later(t)` is the value at time t of the cash dividends still to be
+// paid, which are not in the spot of the lattice: whoever exercises at t has them in the share.
+[[nodiscard]] auto lattice_price(const OptionSpec& spec, int steps, Exercise exercise,
+                                 const std::function<double(double)>& later) -> Result<double> {
     if (steps < 1 || steps > kMaxLatticeSteps) {
         return make_error<double>(MathError::domain_error);
     }
@@ -104,13 +105,14 @@ auto crr_binomial(const OptionSpec& spec, int steps, Exercise exercise) -> Resul
         v[i] = spec.payoff(s);
     }
     for (int step = steps - 1; step >= 0; --step) {
+        const double paid_later = american ? later(static_cast<double>(step) * dt) : 0.0;
         for (int i = 0; i <= step; ++i) {
             const double cont =
                 disc * (p * v[static_cast<std::size_t>(i) + 1] + (1.0 - p) * v[static_cast<std::size_t>(i)]);
             if (american) {
                 const double s = spec.spot * std::pow(u, static_cast<double>(i)) *
                                  std::pow(d, static_cast<double>(step) - static_cast<double>(i));
-                v[static_cast<std::size_t>(i)] = std::max(cont, spec.payoff(s));
+                v[static_cast<std::size_t>(i)] = std::max(cont, spec.payoff(s + paid_later));
             } else {
                 v[static_cast<std::size_t>(i)] = cont;
             }
@@ -119,23 +121,33 @@ auto crr_binomial(const OptionSpec& spec, int steps, Exercise exercise) -> Resul
     return v[0];
 }
 
+}  // namespace
+
+auto crr_binomial(const OptionSpec& spec, int steps, Exercise exercise) -> Result<double> {
+    return lattice_price(spec, steps, exercise, [](double) { return 0.0; });
+}
+
 auto crr_binomial_discrete_div(const OptionSpec& spec, int steps, Exercise exercise,
                                std::span<const CashDividend> dividends) -> Result<double> {
-    double pv_div = 0.0;
-    for (const auto& div : dividends) {
-        if (div.time < 0.0) { return make_error<double>(MathError::domain_error); }
-        if (div.time > 0.0 && div.time <= spec.time_to_expiry) {
-            pv_div += div.amount * std::exp(-spec.rate * div.time);
-        }
+    if (std::ranges::any_of(dividends, [](const CashDividend& d) { return d.time < 0.0; })) {
+        return make_error<double>(MathError::domain_error);
     }
-    const double escrowed_spot = spec.spot - pv_div;
+    // The value at time t of the dividends from t to expiry. One that is due at t still counts: the
+    // holder can exercise just before it is paid.
+    const auto later = [&](double t) {
+        return std::ranges::fold_left(dividends, 0.0, [&](double sum, const CashDividend& d) {
+            const bool counts = d.time > 0.0 && d.time <= spec.time_to_expiry && d.time >= t * (1.0 - 1e-12);
+            return counts ? sum + d.amount * std::exp(-spec.rate * (d.time - t)) : sum;
+        });
+    };
+    const double escrowed_spot = spec.spot - later(0.0);
     if (escrowed_spot <= 0.0) {
         // Dividends escrow more than the whole spot: the approximation breaks down.
         return make_error<double>(MathError::domain_error);
     }
     // Grow the lattice from the reduced spot with the continuous yield removed (the discrete
     // cash dividends are already captured in the escrowed spot).
-    return crr_binomial(spec.with_spot(escrowed_spot).with_dividend(0.0), steps, exercise);
+    return lattice_price(spec.with_spot(escrowed_spot).with_dividend(0.0), steps, exercise, later);
 }
 
 auto barrier_analytic(const OptionSpec& spec, double barrier, Barrier side, bool knock_in,

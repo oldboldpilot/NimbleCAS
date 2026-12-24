@@ -132,7 +132,8 @@ struct LinProgResult {
                            std::span<const double> b_eq) -> Result<LinProgResult>;
 
 // --- Box-constrained mean-variance optimisation (active-set QP) --------------
-// Global minimum-variance portfolio subject to a box (lower <= w <= upper, default lower 0)
+// Global minimum-variance portfolio subject to a box (lower <= w <= upper, default lower 0; below 0
+// it allows short positions)
 // and full investment (sum w = 1). `upper` sizes the problem (== cov dimension). Infeasible
 // box (e.g. sum of uppers < 1) or a singular/indefinite KKT -> domain_error / not_converged.
 // Dimension is capped at 512 (the QP builds an O(n)-constraint dense KKT system).

@@ -68,7 +68,8 @@ struct CashDividend {
 
 // CRR binomial with DISCRETE cash dividends via the escrowed-spot approximation: the
 // present value of every dividend paid on (0, T] is subtracted from the spot, and the
-// lattice is grown from that reduced spot with dividend_yield forced to zero. This is the
+// lattice is grown from that reduced spot with dividend_yield forced to zero. Early exercise is
+// at the full price: that of the node plus the value of the dividends still to come. This is the
 // standard practitioner approximation (exact discrete-dividend trees need a
 // non-recombining lattice); the honesty boundary is that it is an APPROXIMATION, quoted as
 // such. If the escrowed spot goes non-positive (dividends exceed the spot) -> domain_error;
