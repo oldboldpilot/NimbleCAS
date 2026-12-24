@@ -542,6 +542,7 @@ auto corr2cov(std::span<const std::vector<double>> corr, std::span<const double>
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) { cov[i][j] = corr[i][j] * stddevs[i] * stddevs[j]; }
     }
+    if (!is_square_finite(cov)) { return make_error<std::vector<std::vector<double>>>(MathError::overflow); }
     return cov;
 }
 
